@@ -23,6 +23,7 @@
 #include "uwarning.h"
 #include <limits.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 ULIB_BEGIN_DECLS
@@ -108,6 +109,7 @@ typedef enum uvec_ret {
 #define P_UVEC_EXP_WRAPPED ((ulib_byte)0xFE)
 #define P_UVEC_EXP_MIN_MARKER P_UVEC_EXP_WRAPPED
 #define P_UVEC_FLAG_LARGE ((ulib_byte)0x80)
+#define P_UVEC_SIZE_MAX ulib_uint_pow2((sizeof(ulib_uint) * CHAR_BIT) - 1)
 
 #if UVEC_SBO
 #define p_uvec_exp_is_large(e) ((e) & (P_UVEC_FLAG_LARGE))
@@ -150,13 +152,17 @@ typedef enum uvec_ret {
 #define p_uvec_compare_items(T, dest, src, n)                                                      \
     memcmp((void const *)(dest), (void const *)(src), (n) * sizeof(T))
 
+ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
+    return b > ULIB_UINT_MAX - a;
+}
+
 /*
  * Defines a new vector struct.
  *
  * @param T @ctype{symbol} Vector type.
  */
 #define P_UVEC_DEF_TYPE(T)                                                                         \
-    /** @cond **/                                                                                  \
+    /** @cond */                                                                                   \
     struct p_uvec_sizing_##T {                                                                     \
         T *_d;                                                                                     \
         ulib_uint _c;                                                                              \
@@ -168,7 +174,7 @@ typedef enum uvec_ret {
         ulib_uint _count;                                                                          \
         ulib_byte _exp[p_uvec_exp_size(T)];                                                        \
     };                                                                                             \
-    /** @endcond **/                                                                               \
+    /** @endcond */                                                                                \
                                                                                                    \
     typedef struct UVec_##T {                                                                      \
         /** @cond */                                                                               \
@@ -298,7 +304,9 @@ typedef enum uvec_ret {
     }                                                                                              \
                                                                                                    \
     ATTRS ULIB_INLINE ulib_ret uvec_expand_##T(UVec(T) *vec, ulib_uint size) {                     \
-        return uvec_reserve(T, vec, uvec_count(T, vec) + size);                                    \
+        ulib_uint const count = uvec_count(T, vec);                                                \
+        if (p_uvec_add_overflows(count, size)) return ULIB_ERR_MEM;                                \
+        return uvec_reserve(T, vec, count + size);                                                 \
     }                                                                                              \
                                                                                                    \
     ATTRS ULIB_INLINE ulib_ret uvec_append_##T(UVec(T) *vec, UVec(T) const *src) {                 \
@@ -399,14 +407,14 @@ typedef enum uvec_ret {
  * @param TYPE @ctype{min | max} Heap queue type.
  */
 #define P_UVEC_DECL_HEAPQ_TYPE(T, ATTRS, TYPE)                                                     \
-    /** @cond **/                                                                                  \
+    /** @cond */                                                                                   \
     ATTRS void uvec_##TYPE##_heapq_make_##T(UVec(T) *vec);                                         \
     ATTRS ulib_ret uvec_##TYPE##_heapq_push_##T(UVec(T) *vec, T item);                             \
     ATTRS bool uvec_##TYPE##_heapq_pop_##T(UVec(T) *vec, T *item);                                 \
     ATTRS void uvec_##TYPE##_heapq_push_pop_##T(UVec(T) *vec, T in, T *out);                       \
     ATTRS bool uvec_##TYPE##_heapq_replace_##T(UVec(T) *vec, T in, T *out);                        \
     ATTRS bool uvec_##TYPE##_heapq_remove_##T(UVec(T) *vec, T item);                               \
-    /** @endcond **/
+    /** @endcond */
 
 /*
  * Generates heap queue function declarations.
@@ -443,17 +451,51 @@ typedef enum uvec_ret {
  */
 #define P_UVEC_IMPL(T, ATTRS)                                                                      \
                                                                                                    \
+    ULIB_INLINE ulib_uint p_uvec_alias_idx_##T(UVec(T) const *vec, T const *array) {               \
+        uintptr_t const data = (uintptr_t)uvec_data(T, vec);                                       \
+        uintptr_t const ptr = (uintptr_t)array;                                                    \
+        if (ptr < data) return ULIB_UINT_MAX;                                                      \
+        uintptr_t const offset = ptr - data;                                                       \
+        return offset < uvec_count(T, vec) * sizeof(T)                                             \
+                   ? (ulib_uint)(offset / sizeof(T))                                               \
+                   : ULIB_UINT_MAX;                                                                \
+    }                                                                                              \
+                                                                                                   \
+    /* Aliased source items at or past the insertion point have already been shifted by n. */      \
+    ULIB_INLINE void p_uvec_insert_copy_##T(T *data, ulib_uint start, T const *array,              \
+                                            ulib_uint alias, ulib_uint n) {                        \
+        if (alias == ULIB_UINT_MAX) {                                                              \
+            p_uvec_copy_items(T, data + start, array, n);                                          \
+            return;                                                                                \
+        }                                                                                          \
+        ulib_uint const before = alias < start ? ulib_min(n, start - alias) : 0;                   \
+        p_uvec_copy_items(T, data + start, data + alias, before);                                  \
+        p_uvec_copy_items(T, data + start + before, data + alias + before + n, n - before);        \
+    }                                                                                              \
+                                                                                                   \
+    /* The item is taken by value, so it survives reallocation even if it aliases the vector. */   \
+    ULIB_INLINE ulib_ret p_uvec_insert_one_##T(UVec(T) *vec, T item, ulib_uint idx,                \
+                                               ulib_uint count) {                                  \
+        if (uvec_reserve(T, vec, count + 1)) return ULIB_ERR_MEM;                                  \
+        T *const data = uvec_data(T, vec);                                                         \
+        if (idx != count) p_uvec_move_items(T, data + idx + 1, data + idx, count - idx);           \
+        data[idx] = item;                                                                          \
+        p_uvec_set_count_##T(vec, count + 1);                                                      \
+        return ULIB_OK;                                                                            \
+    }                                                                                              \
+                                                                                                   \
     ATTRS ulib_ret uvec_reserve_##T(UVec(T) *vec, ulib_uint size) {                                \
         size = p_uvec_size_min(size);                                                              \
         if (size <= uvec_size(T, vec)) return ULIB_OK;                                             \
+        if (size > P_UVEC_SIZE_MAX) return ULIB_ERR_MEM;                                           \
                                                                                                    \
         ulib_byte const exp = p_uvec_exp(T, vec);                                                  \
         ulib_byte const new_exp = (ulib_byte)ulib_uint_ceil_log2(size);                            \
         size = ulib_uint_pow2(new_exp);                                                            \
         T *data;                                                                                   \
                                                                                                    \
+        /* Wrapped vectors never get here, as their size is the maximum. */                        \
         if (p_uvec_exp_is_large(exp)) {                                                            \
-            if (p_uvec_exp_is_wrapped(exp)) return ULIB_OK;                                        \
             data = (T *)ulib_realloc_array(vec->_l._data, size);                                   \
             if (!data) return ULIB_ERR_MEM;                                                        \
         } else {                                                                                   \
@@ -472,8 +514,10 @@ typedef enum uvec_ret {
     ATTRS ulib_ret uvec_set_range_##T(UVec(T) *vec, T const *array, ulib_uint start,               \
                                       ulib_uint n) {                                               \
         if (!n) return ULIB_OK;                                                                    \
+        if (p_uvec_add_overflows(start, n)) return ULIB_ERR_MEM;                                   \
         ulib_uint const old_c = uvec_count(T, vec);                                                \
         ulib_uint const new_c = start + n;                                                         \
+        ulib_uint const alias = p_uvec_alias_idx_##T(vec, array);                                  \
                                                                                                    \
         if (new_c > old_c) {                                                                       \
             if (uvec_reserve(T, vec, new_c)) return ULIB_ERR_MEM;                                  \
@@ -481,7 +525,8 @@ typedef enum uvec_ret {
         }                                                                                          \
                                                                                                    \
         T *data = uvec_data(T, vec);                                                               \
-        p_uvec_copy_items(T, data + start, array, n);                                              \
+        if (alias != ULIB_UINT_MAX) array = data + alias;                                          \
+        p_uvec_move_items(T, data + start, array, n);                                              \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
@@ -562,19 +607,16 @@ typedef enum uvec_ret {
                                          ulib_uint n) {                                            \
         if (!n) return ULIB_OK;                                                                    \
                                                                                                    \
-        ulib_uint count = uvec_count(T, vec);                                                      \
-        ulib_uint const move_aside = count - start;                                                \
-        if (uvec_reserve(T, vec, (count += n))) return ULIB_ERR_MEM;                               \
+        ulib_uint const count = uvec_count(T, vec);                                                \
+        if (p_uvec_add_overflows(count, n)) return ULIB_ERR_MEM;                                   \
+        if (n == 1) return p_uvec_insert_one_##T(vec, *array, start, count);                       \
+        ulib_uint const alias = p_uvec_alias_idx_##T(vec, array);                                  \
+        if (uvec_reserve(T, vec, count + n)) return ULIB_ERR_MEM;                                  \
                                                                                                    \
-        T *const data = uvec_data(T, vec) + start;                                                 \
-        if (move_aside) p_uvec_move_items(T, data + n, data, move_aside);                          \
-        if (n == 1) {                                                                              \
-            *data = *array;                                                                        \
-        } else {                                                                                   \
-            p_uvec_copy_items(T, data, array, n);                                                  \
-        }                                                                                          \
-        p_uvec_set_count_##T(vec, count);                                                          \
-                                                                                                   \
+        T *const data = uvec_data(T, vec);                                                         \
+        p_uvec_move_items(T, data + start + n, data + start, count - start);                       \
+        p_uvec_set_count_##T(vec, count + n);                                                      \
+        p_uvec_insert_copy_##T(data, start, array, alias, n);                                      \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
@@ -600,10 +642,9 @@ typedef enum uvec_ret {
                                                                                                    \
     ATTRS void uvec_shuffle_##T(UVec(T) *vec) {                                                    \
         T *data = uvec_data(T, vec);                                                               \
-        ulib_uint count = uvec_count(T, vec);                                                      \
-        for (ulib_uint i = 0; i < count; ++i) {                                                    \
-            ulib_uint swap_idx = (ulib_uint)urand_range(0, count);                                 \
-            ulib_swap(T, data[i], data[swap_idx]);                                                 \
+        for (ulib_uint i = uvec_count(T, vec); i > 1; --i) {                                       \
+            ulib_uint const swap_idx = (ulib_uint)urand_range(0, i);                               \
+            ulib_swap(T, data[i - 1], data[swap_idx]);                                             \
         }                                                                                          \
     }
 
@@ -722,7 +763,6 @@ typedef enum uvec_ret {
  *
  * @param T @ctype{symbol} Vector type.
  * @param ATTRS @ctype{attributes} Attributes of the definitions.
- * @param equal_func @ctype{(T, T) -> bool} Equality function.
  */
 #define P_UVEC_IMPL_IDENTIFIABLE(T, ATTRS)                                                         \
     P_UVEC_IMPL_EQUATABLE_COMMON(T, ATTRS, ulib_eq)                                                \
@@ -777,42 +817,51 @@ typedef enum uvec_ret {
         return a[mid];                                                                             \
     }                                                                                              \
                                                                                                    \
-    ULIB_INLINE void p_uvec_qsort_##T(T *a, ulib_uint right) {                                     \
-        ulib_uint top = 0;                                                                         \
-        ulib_uint left = 0;                                                                        \
-        ulib_uint stack[UVEC_SORT_STACK_SIZE];                                                     \
+    ULIB_INLINE ulib_uint p_uvec_qsort_partition_##T(T *a, ulib_uint len) {                        \
+        T pivot = p_uvec_qsort_pivot_##T(a, len);                                                  \
+        ulib_uint i = ULIB_UINT_MAX;                                                               \
+        ulib_uint j = len;                                                                         \
                                                                                                    \
         while (true) {                                                                             \
-            for (; right > left + UVEC_SORT_INSERTION_THRESH; ++right) {                           \
-                T pivot = p_uvec_qsort_pivot_##T(a + left, right - left);                          \
-                stack[top] = right;                                                                \
+            while (compare_func(a[++i], pivot)) {}                                                 \
+            while (compare_func(pivot, a[--j])) {}                                                 \
+            if (i >= j) return j + 1;                                                              \
+            ulib_swap(T, a[i], a[j]);                                                              \
+        }                                                                                          \
+    }                                                                                              \
                                                                                                    \
-                for (ulib_uint i = left - 1;;) {                                                   \
-                    while (compare_func(a[++i], pivot)) {}                                         \
-                    while (compare_func(pivot, a[--right])) {}                                     \
-                    if (i >= right) break;                                                         \
-                    ulib_swap(T, a[i], a[right]);                                                  \
-                }                                                                                  \
+    /* Sorting the smaller partition first bounds the stack depth by log2(len). */                 \
+    /* Ranges left unsorted are finished by the insertion sort that follows. */                    \
+    ULIB_INLINE void p_uvec_qsort_##T(T *a, ulib_uint len) {                                       \
+        ulib_uint stack[UVEC_SORT_STACK_SIZE];                                                     \
+        size_t top = 0;                                                                            \
+        ulib_uint start = 0;                                                                       \
                                                                                                    \
-                if (stack[top] > right + UVEC_SORT_INSERTION_THRESH) {                             \
-                    if (++top == UVEC_SORT_STACK_SIZE) return;                                     \
-                }                                                                                  \
+        while (true) {                                                                             \
+            while (len > UVEC_SORT_INSERTION_THRESH && top + 2 <= UVEC_SORT_STACK_SIZE) {          \
+                ulib_uint const l_len = p_uvec_qsort_partition_##T(a + start, len);                \
+                ulib_uint const r_len = len - l_len;                                               \
+                bool const left_first = l_len < r_len;                                             \
+                stack[top++] = left_first ? start + l_len : start;                                 \
+                stack[top++] = left_first ? r_len : l_len;                                         \
+                if (!left_first) start += l_len;                                                   \
+                len = left_first ? l_len : r_len;                                                  \
             }                                                                                      \
                                                                                                    \
             if (top == 0) return;                                                                  \
-            left = right;                                                                          \
-            right = stack[--top];                                                                  \
+            len = stack[--top];                                                                    \
+            start = stack[--top];                                                                  \
         }                                                                                          \
     }                                                                                              \
                                                                                                    \
     ULIB_INLINE void p_uvec_isort_##T(T *a, ulib_uint len) {                                       \
         for (ulib_uint i = 1; i < len; ++i) {                                                      \
             T item = a[i];                                                                         \
-            ulib_int j = i - 1;                                                                    \
-            for (; j >= 0 && compare_func(item, a[j]); --j) {                                      \
-                a[j + 1] = a[j];                                                                   \
+            ulib_uint j = i;                                                                       \
+            for (; j && compare_func(item, a[j - 1]); --j) {                                       \
+                a[j] = a[j - 1];                                                                   \
             }                                                                                      \
-            a[j + 1] = item;                                                                       \
+            a[j] = item;                                                                           \
         }                                                                                          \
     }                                                                                              \
                                                                                                    \
@@ -1147,6 +1196,7 @@ typedef enum uvec_ret {
     P_UVEC_DECL(T, ULIB_INLINE ulib_unused)                                                        \
     P_UVEC_DECL_EQUATABLE(T, ULIB_INLINE ulib_unused)                                              \
     P_UVEC_DECL_COMPARABLE(T, ULIB_INLINE ulib_unused)                                             \
+    P_UVEC_DECL_HEAPQ(T, ULIB_INLINE ulib_unused)                                                  \
     P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
     P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)                                                    \
     P_UVEC_DEF_INLINE_COMPARABLE(T, ulib_unused)                                                   \
@@ -1166,10 +1216,11 @@ typedef enum uvec_ret {
     P_UVEC_DECL(T, ULIB_INLINE ulib_unused)                                                        \
     P_UVEC_DECL_EQUATABLE(T, ULIB_INLINE ulib_unused)                                              \
     P_UVEC_DECL_COMPARABLE(T, ULIB_INLINE ulib_unused)                                             \
+    P_UVEC_DECL_HEAPQ(T, ULIB_INLINE ulib_unused)                                                  \
     P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
     P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)                                                    \
     P_UVEC_DEF_INLINE_COMPARABLE(T, ulib_unused)                                                   \
-    P_UVEC_IMPL(T, ulib_unused)                                                                    \
+    P_UVEC_IMPL(T, ULIB_INLINE ulib_unused)                                                        \
     P_UVEC_IMPL_IDENTIFIABLE(T, ULIB_INLINE ulib_unused)                                           \
     P_UVEC_IMPL_COMPARABLE(T, ULIB_INLINE ulib_unused, ulib_eq, ulib_lt)                           \
     P_UVEC_IMPL_HEAPQ(T, ULIB_INLINE ulib_unused, ulib_lt)
@@ -1561,7 +1612,7 @@ typedef enum uvec_ret {
  * @note Views are affected by the same limitations as vectors created via @func{uvec_wrap}.
  * @alias UVec(T) uvec_view(symbol T, UVec(T) const *vec, ulib_uint start, ulib_uint len);
  */
-#define uvec_view(T, vec, start, len) uvec_wrap(T, uvec_data(T, vec) + start, len)
+#define uvec_view(T, vec, start, len) uvec_wrap(T, uvec_data(T, vec) + (start), len)
 
 /**
  * Returns a view over a section of the specified vector.

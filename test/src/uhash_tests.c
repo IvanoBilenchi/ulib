@@ -38,6 +38,9 @@ void uhash_test_memory(void) {
     utest_assert_uint(uhash_size(IntHash, &set), <, buckets);
 
     buckets = uhash_size(IntHash, &set);
+    utest_assert_ret(uhash_resize(IntHash, &set, ULIB_UINT_MAX), ULIB_ERR_MEM);
+    utest_assert_uint(uhash_size(IntHash, &set), ==, buckets);
+    buckets = uhash_size(IntHash, &set);
     utest_assert_ok(uhash_shrink(IntHash, &set));
     utest_assert_uint(uhash_size(IntHash, &set), <, buckets);
 
@@ -45,6 +48,8 @@ void uhash_test_memory(void) {
     uhash_clear(IntHash, &set);
     utest_assert_uint(uhash_size(IntHash, &set), ==, buckets);
     utest_assert_uint(uhash_count(IntHash, &set), ==, 0);
+
+    utest_assert_uint(ulib_hash_int64(UINT64_C(1) << 32U), !=, ulib_hash_int64(0));
 
     UHash(IntHash) oset = set;
     UHash(IntHash) nset = uhash_move(IntHash, &oset);

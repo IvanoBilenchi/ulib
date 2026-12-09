@@ -19,7 +19,7 @@
     } while (0)
 
 #define uvec_assert_elements_array(T, vec, arr)                                                    \
-    utest_assert_buf(uvec_data(T, vec), ==, arr, uvec_count(T, vec))
+    utest_assert_buf(uvec_data(T, vec), ==, arr, uvec_count(T, vec) * sizeof(T))
 
 #define uvec_append_items(T, vec, ...)                                                             \
     do {                                                                                           \
@@ -125,6 +125,17 @@ void uvec_test_range(void) {
     uvec_remove_range(VTYPE, &v, 0, 3);
     utest_assert_uint(uvec_count(VTYPE, &v), ==, 0);
 
+    // Ranges taken from the vector itself
+    uvec_append_items(VTYPE, &v, 1, 2);
+    for (unsigned i = 0; i < 5; ++i) utest_assert_ok(uvec_append(VTYPE, &v, &v));
+    utest_assert_uint(uvec_count(VTYPE, &v), ==, 64);
+    uvec_foreach (VTYPE, &v, it) utest_assert_int(*it.item, ==, (int)(it.i % 2) + 1);
+
+    uvec_clear(VTYPE, &v);
+    uvec_append_items(VTYPE, &v, 1, 2, 3, 4, 5);
+    utest_assert_ok(uvec_insert_range(VTYPE, &v, uvec_data(VTYPE, &v) + 1, 3, 3));
+    uvec_assert_elements(VTYPE, &v, 1, 2, 3, 2, 3, 4, 4, 5);
+
     uvec_deinit(VTYPE, &v);
 }
 
@@ -159,6 +170,8 @@ void uvec_test_capacity(void) {
 
     utest_assert_ok(uvec_expand(VTYPE, &v, capacity));
     utest_assert_uint(uvec_size(VTYPE, &v), >=, uvec_count(VTYPE, &v) + capacity);
+    utest_assert_ret(uvec_expand(VTYPE, &v, ULIB_UINT_MAX), ULIB_ERR_MEM);
+    utest_assert_ret(uvec_reserve(VTYPE, &v, ULIB_UINT_MAX), ULIB_ERR_MEM);
 
     utest_assert_ok(uvec_shrink(VTYPE, &v));
     utest_assert(p_uvec_is_compact(VTYPE, &v));

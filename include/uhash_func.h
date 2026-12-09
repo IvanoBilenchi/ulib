@@ -91,7 +91,7 @@ ulib_uint p_ulib_hash_int64(uint64_t key) {
            (ulib_uint)(key >> 48U);
 }
 
-#define ulib_hash_int64(key) p_ulib_hash_int64((uint32_t)(key))
+#define ulib_hash_int64(key) p_ulib_hash_int64((uint64_t)(key))
 
 #elif defined ULIB_HUGE
 
@@ -225,13 +225,13 @@ ulib_uint ulib_hash_djb2_mem(ulib_uint init, void const *buf, size_t size) {
 }
 
 // ulib_hash_combine constants.
-#if ULIB_TINY
+#ifdef ULIB_TINY
 
 #define P_UHASH_COMBINE_MAGIC 0x9e37U
 #define P_UHASH_COMBINE_LS 3U
 #define P_UHASH_COMBINE_RS 1U
 
-#elif ULIB_HUGE
+#elif defined ULIB_HUGE
 
 #define P_UHASH_COMBINE_MAGIC 0x9e3779b97f4a7c15LLU
 #define P_UHASH_COMBINE_LS 12U

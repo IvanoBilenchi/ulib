@@ -48,6 +48,9 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Integer conversions silently truncating out of range values.
 - `ustring_to_*` accepting the empty string.
 - Miscellaneous varint encoding/decoding issues.
+- `UVec` range operations taking their source from the vector itself.
+- `uvec_sort` falling back to insertion sort on deeply unbalanced partitions.
+- `ulib_hash_int64` ignoring the upper 32 bits of the key.
 
 
 ## [0.3.2] - 2026-06-08

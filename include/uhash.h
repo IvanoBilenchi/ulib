@@ -146,6 +146,7 @@ typedef enum uhash_ret {
 #define p_uhash_size_from_exp(e) ulib_uint_pow2(e)
 #define p_uhash_exp_from_size(s) ((ulib_byte)ulib_uint_ceil_log2(s))
 #define p_uhash_size_gt0(h) p_uhash_size_from_exp((h)->_exp)
+#define P_UHASH_SIZE_MAX ulib_uint_pow2((sizeof(ulib_uint) * CHAR_BIT) - 1)
 
 // Flags manipulation macros.
 #define p_uhf_size(m) ((m) <= 16 ? 1 : (m) >> 4U)
@@ -475,20 +476,18 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
     ATTRS ulib_ret uhash_copy_##T(UHash_##T const *src, UHash_##T *dest) {                         \
         ulib_ret ret = uhash_copy_as_set_##T(src, dest);                                           \
                                                                                                    \
-        if (ret == ULIB_OK && src->_is_map) {                                                      \
-            dest->_is_map = 1;                                                                     \
-            if (!src->_exp) return ULIB_OK;                                                        \
+        if (ret != ULIB_OK || !src->_is_map) return ret;                                           \
+                                                                                                   \
+        if (src->_exp) {                                                                           \
             ulib_uint const size = uhash_size_##T(src);                                            \
             uh_val *new_vals = (uh_val *)ulib_realloc_array(dest->_vals, size);                    \
-            if (new_vals) {                                                                        \
-                p_uhash_copy_items(uh_val, new_vals, src->_vals, size);                            \
-                dest->_vals = new_vals;                                                            \
-            } else {                                                                               \
-                ret = ULIB_ERR_MEM;                                                                \
-            }                                                                                      \
+            if (!new_vals) return ULIB_ERR_MEM;                                                    \
+            p_uhash_copy_items(uh_val, new_vals, src->_vals, size);                                \
+            dest->_vals = new_vals;                                                                \
         }                                                                                          \
                                                                                                    \
-        return ret;                                                                                \
+        dest->_is_map = 1;                                                                         \
+        return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
     ATTRS ulib_ret uhash_copy_as_set_##T(UHash_##T const *src, UHash_##T *dest) {                  \
@@ -502,17 +501,19 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         ulib_uint const n_flags = p_uhf_size(size);                                                \
         uint32_t *new_flags = (uint32_t *)ulib_realloc_array(dest->_flags, n_flags);               \
         if (!new_flags) return ULIB_ERR_MEM;                                                       \
+        dest->_flags = new_flags;                                                                  \
                                                                                                    \
         uh_key *new_keys = (uh_key *)ulib_realloc_array(dest->_keys, size);                        \
         if (!new_keys) {                                                                           \
-            ulib_free(new_flags);                                                                  \
+            /* The flags may have shrunk below the current size, so the table is emptied. */       \
+            dest->_exp = 0;                                                                        \
+            dest->_count = dest->_occupied = 0;                                                    \
             return ULIB_ERR_MEM;                                                                   \
         }                                                                                          \
+        dest->_keys = new_keys;                                                                    \
                                                                                                    \
         p_uhash_copy_items(uint32_t, new_flags, src->_flags, n_flags);                             \
         p_uhash_copy_items(uh_key, new_keys, src->_keys, size);                                    \
-        dest->_flags = new_flags;                                                                  \
-        dest->_keys = new_keys;                                                                    \
         dest->_exp = src->_exp;                                                                    \
         dest->_is_map = 0;                                                                         \
         dest->_occupied = src->_occupied;                                                          \
@@ -598,6 +599,7 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
                                                                                                    \
     ATTRS ulib_ret uhash_resize_##T(UHash_##T *h, ulib_uint new_size) {                            \
         if (new_size < 4) new_size = 4;                                                            \
+        if (new_size > P_UHASH_SIZE_MAX) return ULIB_ERR_MEM;                                      \
         ulib_byte const new_exp = p_uhash_exp_from_size(new_size);                                 \
         new_size = p_uhash_size_from_exp(new_exp);                                                 \
         if (h->_exp == new_exp || h->_count >= uhash_upper_bound(new_size)) return ULIB_OK;        \
