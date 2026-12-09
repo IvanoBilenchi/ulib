@@ -38,6 +38,7 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Negative inputs to `ulib_str_to_uint` are now rejected.
 - `uistream_read_varint`, `uistream_read_svarint`, `ustring_to_int`, `ustring_to_uint` and
   `ustring_to_float` now return `ULIB_ERR_BOUNDS` if the value does not fit its type.
+- `ustring_starts_with` and `ustring_ends_with` now return true for an empty affix.
 
 ### Removed
 - `ULIB_LITTLE_ENDIAN`, superseded by `ULIB_CPU_BYTE_ORDER`.
@@ -48,9 +49,17 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Integer conversions silently truncating out of range values.
 - `ustring_to_*` accepting the empty string.
 - Miscellaneous varint encoding/decoding issues.
+- Size overflows and unhandled allocation failures in `UVec`, `UHash` and `UString`.
 - `UVec` range operations taking their source from the vector itself.
 - `uvec_sort` falling back to insertion sort on deeply unbalanced partitions.
+- Biased `uvec_shuffle` and `urand_shuffle`.
+- `ustring_compare` and `ulib_mem_chr_last` mishandling bytes above 0x7F.
 - `ulib_hash_int64` ignoring the upper 32 bits of the key.
+- `uistream_read_all` and `uostream_write_all` mishandling partial reads and writes.
+- Formatted writes to buffered output streams using the wrong stream context.
+- `utime_add` with `UTIME_MONTHS` rolling over the year incorrectly.
+- `utime_from_string` rejecting zero-padded fields and accepting a zero month or day.
+- `utime_get_ns` overflowing on Windows.
 
 
 ## [0.3.2] - 2026-06-08

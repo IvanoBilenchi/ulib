@@ -198,6 +198,7 @@ void uostream_buf_test(void) {
     size_t written;
     utest_assert_ok(uostream_writef(&stream, &written, "%s", test_data));
     utest_assert_uint(written, ==, TEST_DATA_SIZE);
+    utest_assert_uint(stream.written_bytes, ==, TEST_DATA_SIZE);
     utest_assert_buf(buf, ==, test_data, TEST_DATA_SIZE);
 
     utest_assert_ok(uostream_write_literal(&stream, test_data, &written));
@@ -258,7 +259,66 @@ void uostream_buffered_test(void) {
 
     utest_assert_ok(uostream_flush(&stream));
     utest_assert_buf(buf, ==, test_data, TEST_DATA_SIZE);
+
+    utest_assert_ok(uostream_reset(&stream));
+    utest_assert_ok(uostream_writef(&stream, NULL, "%d", 42));
+    utest_assert_ok(uostream_flush(&stream));
+    utest_assert_buf(buf, ==, "42", 2);
+
+    // Fits, then needs a flush first, then is larger than the whole buffer.
+    utest_assert_ok(uostream_reset(&stream));
+    size_t written;
+    utest_assert_ok(uostream_writef(&stream, &written, "%s", "ab"));
+    utest_assert_uint(written, ==, 2);
+    utest_assert_ok(uostream_writef(&stream, &written, "%d", 12));
+    utest_assert_uint(written, ==, 2);
+    utest_assert_ok(uostream_writef(&stream, &written, "%s", "hello"));
+    utest_assert_uint(written, ==, 5);
+    utest_assert_ok(uostream_flush(&stream));
+    utest_assert_buf(buf, ==, "ab12hello", 9);
     utest_assert_ok(uostream_deinit(&stream));
+}
+
+static ulib_ret partial_read(void *ctx, void *buf, ulib_unused size_t count, size_t *read) {
+    return uistream_read((UIStream *)ctx, buf, 1, read);
+}
+
+static ulib_ret
+partial_write(void *ctx, void const *buf, ulib_unused size_t count, size_t *written) {
+    return uostream_write((UOStream *)ctx, buf, 1, written);
+}
+
+static ulib_ret stalled_write(ulib_unused void *ctx, ulib_unused void const *buf,
+                              ulib_unused size_t count, size_t *written) {
+    *written = 0;
+    return ULIB_OK;
+}
+
+void ustream_partial_test(void) {
+    UIStream raw_in;
+    utest_assert_ok(uistream_from_buf(&raw_in, test_data, TEST_DATA_SIZE));
+    UIStream in = ulib_zero_init;
+    in.ctx = &raw_in;
+    in.read = partial_read;
+    utest_assert(istream_check_test_data(&in));
+    utest_assert_ok(uistream_deinit(&raw_in));
+
+    char buf[TEST_DATA_SIZE];
+    UOStream raw_out;
+    utest_assert_ok(uostream_to_buf(&raw_out, buf, sizeof(buf)));
+    UOStream out = ulib_zero_init;
+    out.ctx = &raw_out;
+    out.write = partial_write;
+    size_t written;
+    utest_assert_ok(uostream_write_all(&out, test_data, TEST_DATA_SIZE, &written));
+    utest_assert_uint(written, ==, TEST_DATA_SIZE);
+    utest_assert_buf(buf, ==, test_data, TEST_DATA_SIZE);
+    utest_assert_ok(uostream_deinit(&raw_out));
+
+    UOStream stalled = ulib_zero_init;
+    stalled.write = stalled_write;
+    utest_assert_ok(uostream_write_all(&stalled, test_data, TEST_DATA_SIZE, &written));
+    utest_assert_uint(written, ==, 0);
 }
 
 static void metrics_to_buf(UMetrics const *metrics, char *buf, size_t size, size_t *written) {

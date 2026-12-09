@@ -6,13 +6,14 @@
  */
 
 #include "urand.h"
-#include "ualloc.h"
 #include "uattrs.h"
 #include "unumber.h"
 #include "ustring.h"
 #include "uutils.h"
 #include <stddef.h>
 #include <string.h>
+
+enum { SWAP_CHUNK_SIZE = 64 };
 
 static char const default_charset_buf[] = "0123456789abcdefghijklmnopqrstuvwxyz";
 static UString const default_charset = p_ustring_init_large(default_charset_buf,
@@ -145,15 +146,24 @@ void urand_str(ulib_uint len, char *buf, UString const *charset) {
     while (len--) buf[len] = chars[urand_range(0, char_len)];
 }
 
-void urand_shuffle(void *array, size_t element_size, ulib_uint length) {
-    ulib_byte *temp = ulib_stackalloc(element_size);
-    ulib_byte *bytes = array;
-    for (ulib_uint i = 0; i < length; ++i) {
-        ulib_byte *swap = bytes + (element_size * (size_t)urand_range(0, length));
-        ulib_byte *cur = bytes + (element_size * i);
-        memcpy(temp, cur, element_size);
-        memcpy(cur, swap, element_size);
-        memcpy(swap, temp, element_size);
+static void swap_bytes(ulib_byte *a, ulib_byte *b, size_t size) {
+    ulib_byte buf[SWAP_CHUNK_SIZE];
+    while (size) {
+        size_t n = ulib_min(size, sizeof(buf));
+        memcpy(buf, a, n);
+        memcpy(a, b, n);
+        memcpy(b, buf, n);
+        a += n;
+        b += n;
+        size -= n;
     }
-    ulib_stackfree(temp);
+}
+
+void urand_shuffle(void *array, size_t element_size, ulib_uint length) {
+    ulib_byte *bytes = array;
+    for (ulib_uint i = length; i > 1; --i) {
+        ulib_byte *swap = bytes + (element_size * (size_t)(urand() % i));
+        ulib_byte *cur = bytes + (element_size * (i - 1));
+        if (swap != cur) swap_bytes(cur, swap, element_size);
+    }
 }

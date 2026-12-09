@@ -7,6 +7,7 @@
 
 #include "urand_tests.h"
 #include "ulib.h"
+#include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -14,7 +15,15 @@ enum {
     RAND_THREAD_COUNT = 4,
     RAND_DRAW_COUNT = 8,
     SEED = 12345,
+    SHUFFLE_TRIALS = 60000,
+    // Larger than the chunk urand_shuffle swaps through, and not a multiple of it.
+    SHUFFLE_LARGE_SIZE = 100,
+    SHUFFLE_LARGE_COUNT = 16,
 };
+
+typedef struct LargeElement {
+    ulib_byte bytes[SHUFFLE_LARGE_SIZE];
+} LargeElement;
 
 void urand_int_test(void) {
     urand_set_seed(SEED);
@@ -91,6 +100,59 @@ void urand_misc_test(void) {
     }
 
     uvec_deinit(ulib_uint, &v);
+}
+
+static void shuffle_raw(ulib_uint *a) {
+    urand_shuffle(a, sizeof(*a), 3);
+}
+
+static void shuffle_vec(ulib_uint *a) {
+    UVec(ulib_uint) v = uvec_wrap(ulib_uint, a, 3);
+    uvec_shuffle(ulib_uint, &v);
+}
+
+static void assert_shuffle_uniform(void (*shuffle)(ulib_uint *)) {
+    // Each permutation of three items is identified by its first two.
+    unsigned counts[9] = { 0 };
+
+    for (unsigned i = 0; i < SHUFFLE_TRIALS; ++i) {
+        ulib_uint a[] = { 0, 1, 2 };
+        shuffle(a);
+        counts[(a[0] * 3) + a[1]]++;
+    }
+
+    // About 5 standard deviations; a biased shuffle is off by a ninth of the expected count.
+    for (unsigned i = 0; i < 9; ++i) {
+        if (i / 3 == i % 3) continue;
+        utest_assert_uint(ulib_diff(counts[i], SHUFFLE_TRIALS / 6), <, SHUFFLE_TRIALS / 120);
+    }
+}
+
+static void assert_shuffle_large_elements(void) {
+    LargeElement a[SHUFFLE_LARGE_COUNT];
+    for (unsigned i = 0; i < SHUFFLE_LARGE_COUNT; ++i) {
+        for (unsigned k = 0; k < SHUFFLE_LARGE_SIZE; ++k) a[i].bytes[k] = (ulib_byte)(i + k);
+    }
+
+    urand_shuffle(a, sizeof(*a), SHUFFLE_LARGE_COUNT);
+
+    bool seen[SHUFFLE_LARGE_COUNT] = { false };
+    for (unsigned i = 0; i < SHUFFLE_LARGE_COUNT; ++i) {
+        unsigned id = a[i].bytes[0];
+        utest_assert_uint(id, <, SHUFFLE_LARGE_COUNT);
+        utest_assert_false(seen[id]);
+        seen[id] = true;
+        for (unsigned k = 0; k < SHUFFLE_LARGE_SIZE; ++k) {
+            utest_assert_uint(a[i].bytes[k], ==, (ulib_byte)(id + k));
+        }
+    }
+}
+
+void urand_shuffle_test(void) {
+    urand_set_seed(SEED);
+    assert_shuffle_uniform(shuffle_raw);
+    assert_shuffle_uniform(shuffle_vec);
+    assert_shuffle_large_elements();
 }
 
 void urand_seed_test(void) {

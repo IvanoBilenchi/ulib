@@ -68,6 +68,9 @@ ulib_uint urand(void);
  * @param start Start of the range.
  * @param len Length of the range.
  * @return Random integer.
+ *
+ * @note Values are drawn from @func{urand}, so at most @val{ULIB_RAND_MAX} + 1 distinct
+ *       offsets are reachable: a larger `len` is only partially covered.
  */
 ULIB_API
 ulib_int urand_range(ulib_int start, ulib_uint len);

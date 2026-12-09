@@ -97,15 +97,16 @@ ulib_ret ulib_str_to_float(char const *src, ulib_float *out, char const **end) {
 
 void *ulib_mem_chr_last(void const *haystack, int c, size_t h_len) {
     if (h_len == 0) return NULL;
-    for (char const *h = (char const *)haystack + h_len; h-- != haystack;) {
-        if (*h == c) return (void *)h;
+    ulib_byte const ch = (ulib_byte)c;
+    for (ulib_byte const *h = (ulib_byte const *)haystack + h_len; h-- != haystack;) {
+        if (*h == ch) return (void *)h;
     }
     return NULL;
 }
 
 void *ulib_mem_mem(void const *haystack, size_t h_len, void const *needle, size_t n_len) {
     if (n_len == 0 || h_len < n_len) return NULL;
-    if (n_len == 1) return memchr(haystack, ((char *)needle)[0], h_len);
+    if (n_len == 1) return memchr((void *)haystack, ((char const *)needle)[0], h_len);
 
     char n_first = ((char *)needle)[0];
     needle = (char const *)needle + 1;

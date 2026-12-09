@@ -13,7 +13,7 @@
 #define UTEST_H
 
 #include "uattrs.h"
-#include "ulib_ret.h"
+#include "ulib_ret.h" // IWYU pragma: keep, needed for utest_assert_ret
 #include "ulog.h"
 #include "ustring.h"
 #include "uutils.h"
@@ -398,9 +398,6 @@ void p_utest_batch_end(char const *name, size_t passed, size_t total);
 
 ULIB_API
 bool p_utest_end(void);
-
-ULIB_API
-void p_utest_log_ret_failure(char const *ret_exp, char const *val_exp, ulib_ret ret, ulib_ret val);
 
 ULIB_END_DECLS
 

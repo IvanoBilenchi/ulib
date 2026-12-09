@@ -112,5 +112,6 @@ bool p_utest_end(void) {
         .total = uatomic_load_ex(&test_total, UMO_RELAXED),
     };
     ulog(ulog_main, ULOG_INFO, &event, passed ? "All tests passed" : "Some tests failed");
+    ulib_deinit();
     return passed && no_leaks;
 }

@@ -176,21 +176,26 @@ UTime utime_from_timestamp(utime_stamp ts) {
     return time;
 }
 
+static void utime_add_years(UTime *time, long long quantity) {
+    time->year += quantity;
+}
+
+static void utime_add_months(UTime *time, long long quantity) {
+    long long const months = (long long)time->month - 1 + quantity;
+    long long years = months / MONTHS_PER_YEAR;
+    long long month = months % MONTHS_PER_YEAR;
+    if (month < 0) {
+        month += MONTHS_PER_YEAR;
+        --years;
+    }
+    utime_add_years(time, years);
+    time->month = (unsigned)month + 1;
+}
+
 void utime_add(UTime *time, long long quantity, utime_unit unit) {
-    if (unit == UTIME_YEARS) {
-        time->year += quantity;
-        return;
-    }
-
-    if (unit == UTIME_MONTHS) {
-        quantity += time->month;
-        time->year += quantity / MONTHS_PER_YEAR;
-        quantity = quantity % MONTHS_PER_YEAR;
-        time->month = (unsigned)(quantity < 0 ? MONTHS_PER_YEAR + quantity : quantity);
-        return;
-    }
-
     switch (unit) {
+        case UTIME_YEARS: utime_add_years(time, quantity); return;
+        case UTIME_MONTHS: utime_add_months(time, quantity); return;
         case UTIME_DAYS: quantity *= SECONDS_PER_DAY; break;
         case UTIME_HOURS: quantity *= SECONDS_PER_HOUR; break;
         case UTIME_MINUTES: quantity *= SECONDS_PER_MINUTE; break;
@@ -258,32 +263,32 @@ bool utime_from_string(UTime *time, UString const *string) {
     char const *const endptr = ptr + ustring_length(*string);
 
     // Year
-    long long y = strtoll(ptr, &newptr, 0);
+    long long y = strtoll(ptr, &newptr, 10);
     if (newptr == endptr || newptr == ptr) return false;
 
     // Month
     ptr = newptr + 1;
-    unsigned long m = strtoul(ptr, &newptr, 0);
-    if (newptr == endptr || newptr == ptr || m > MONTHS_PER_YEAR) return false;
+    unsigned long m = strtoul(ptr, &newptr, 10);
+    if (newptr == endptr || newptr == ptr || !m || m > MONTHS_PER_YEAR) return false;
 
     // Day
     ptr = newptr + 1;
-    unsigned long d = strtoul(ptr, &newptr, 0);
-    if (newptr == endptr || newptr == ptr || d > utime_days_in_month(y, m)) return false;
+    unsigned long d = strtoul(ptr, &newptr, 10);
+    if (newptr == endptr || newptr == ptr || !d || d > utime_days_in_month(y, m)) return false;
 
     // Hour
     ptr = newptr + 1;
-    unsigned long h = strtoul(ptr, &newptr, 0);
+    unsigned long h = strtoul(ptr, &newptr, 10);
     if (newptr == endptr || newptr == ptr || h >= HOURS_PER_DAY) return false;
 
     // Minute
     ptr = newptr + 1;
-    unsigned long min = strtoul(ptr, &newptr, 0);
+    unsigned long min = strtoul(ptr, &newptr, 10);
     if (newptr == endptr || newptr == ptr || min >= MINUTES_PER_HOUR) return false;
 
     // Second
     ptr = newptr + 1;
-    unsigned long s = strtoul(ptr, &newptr, 0);
+    unsigned long s = strtoul(ptr, &newptr, 10);
     if (newptr == ptr || s >= SECONDS_PER_MINUTE) return false;
 
     time->year = y;
@@ -300,11 +305,11 @@ bool utime_from_string(UTime *time, UString const *string) {
         if (ptr == endptr - 1) return *ptr == 'Z' || *ptr == 'z';
 
         newptr = NULL;
-        long tzh = strtol(ptr, &newptr, 0);
+        long tzh = strtol(ptr, &newptr, 10);
         if (newptr == endptr || newptr == ptr || ulib_abs(tzh) > 14) return false;
 
         ptr = newptr + 1;
-        min = strtoul(ptr, &newptr, 0);
+        min = strtoul(ptr, &newptr, 10);
         if (newptr != endptr || newptr == ptr || min >= MINUTES_PER_HOUR) return false;
 
         utime_to_utc(time, (int)tzh, min);
@@ -412,20 +417,12 @@ utime_stamp utime_get_timestamp(void) {
     #include <windows.h>
 
     utime_ns utime_get_ns(void) {
-        static utime_ns clocks_per_sec = 0;
-        LARGE_INTEGER temp;
-
-        if (!clocks_per_sec &&
-            QueryPerformanceFrequency(&temp) &&
-            (clocks_per_sec = (utime_ns)temp.QuadPart) == 0) {
-            return 0;
-        }
-
-        if (!QueryPerformanceCounter(&temp)) {
-            return 0;
-        }
-
-        return (utime_ns)temp.QuadPart * UTIME_NS_PER_S / clocks_per_sec;
+        LARGE_INTEGER freq;
+        LARGE_INTEGER count;
+        if (!QueryPerformanceFrequency(&freq) || !QueryPerformanceCounter(&count)) return 0;
+        utime_ns const f = (utime_ns)freq.QuadPart;
+        utime_ns const c = (utime_ns)count.QuadPart;
+        return ((c / f) * UTIME_NS_PER_S) + ((c % f) * UTIME_NS_PER_S / f);
     }
 #elif ULIB_OS_IS_ARDUINO
     #include <Arduino.h>

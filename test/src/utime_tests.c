@@ -186,6 +186,33 @@ void utime_test_date(void) {
     utest_assert_string(str, ==, ustring_literal("1990/02/14-15:59:00"));
     ustring_deinit(&str);
 
+    str = ustring_literal("2024-08-09T08:09:00Z");
+    utest_assert(utime_from_string(&a, &str));
+    utest_assert_uint(a.month, ==, 8);
+    utest_assert_uint(a.day, ==, 9);
+    utest_assert_uint(a.hour, ==, 8);
+    utest_assert_uint(a.minute, ==, 9);
+
+    str = ustring_literal("2024-00-01T00:00:00Z");
+    utest_assert_false(utime_from_string(&a, &str));
+    str = ustring_literal("2024-01-00T00:00:00Z");
+    utest_assert_false(utime_from_string(&a, &str));
+
+    a.year = 2024;
+    a.month = 12;
+    utime_add(&a, 0, UTIME_MONTHS);
+    utest_assert_int(a.year, ==, 2024);
+    utest_assert_uint(a.month, ==, 12);
+    utime_add(&a, 1, UTIME_MONTHS);
+    utest_assert_int(a.year, ==, 2025);
+    utest_assert_uint(a.month, ==, 1);
+    utime_add(&a, -1, UTIME_MONTHS);
+    utest_assert_int(a.year, ==, 2024);
+    utest_assert_uint(a.month, ==, 12);
+    utime_add(&a, -14, UTIME_MONTHS);
+    utest_assert_int(a.year, ==, 2023);
+    utest_assert_uint(a.month, ==, 10);
+
     a = utime_now();
     b = utime_local();
     utest_assert_int(utime_diff(&a, &b, UTIME_HOURS), <, 48);

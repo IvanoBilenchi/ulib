@@ -16,7 +16,6 @@
 #include "udebug.h" // IWYU pragma: keep, required for ulib_assert
 #include "uplatform.h"
 #include <stddef.h>
-#include <stdint.h>
 
 /// Pointer type.
 typedef void *ulib_ptr;
@@ -115,6 +114,8 @@ typedef void *ulib_ptr;
 #define ulib_free free
 #endif
 
+ULIB_BEGIN_DECLS
+
 /**
  * Allocates size bytes of uninitialized storage, aligned to the specified boundary.
  *
@@ -123,12 +124,10 @@ typedef void *ulib_ptr;
  *                  Values smaller than @cval{sizeof(void *)} are rounded up to it.
  * @return Pointer to the beginning of the allocated memory, or NULL on failure.
  *
- * @warning The alignment argument may be evaluated more than once,
- *          so it must not have side effects.
- *
  * @destructor{ulib_aligned_free}
- * @alias void *ulib_aligned_alloc(size_t size, size_t alignment);
  */
+ULIB_API
+void *ulib_aligned_alloc(size_t size, size_t alignment);
 
 /**
  * Deallocates a memory area returned by @func{ulib_aligned_alloc}.
@@ -137,58 +136,11 @@ typedef void *ulib_ptr;
  *
  * @warning Memory returned by @func{ulib_aligned_alloc} must not be deallocated
  *          via @func{ulib_free}, and vice versa.
- * @alias void ulib_aligned_free(void *ptr);
  */
+ULIB_API
+void ulib_aligned_free(void *ptr);
 
-#if defined(ULIB_MALLOC) || defined(ULIB_FREE)
-#define P_ULIB_ALLOC_IS_CUSTOM 1
-#else
-#define P_ULIB_ALLOC_IS_CUSTOM 0
-#endif
-
-ULIB_CONST ULIB_INLINE size_t p_ulib_align_min(size_t alignment) {
-    return alignment < sizeof(void *) ? sizeof(void *) : alignment;
-}
-
-#if !P_ULIB_ALLOC_IS_CUSTOM && ULIB_OS_IS_WIN
-
-#include <malloc.h>
-#define ulib_aligned_alloc(size, alignment) _aligned_malloc(size, p_ulib_align_min(alignment))
-#define ulib_aligned_free(ptr) _aligned_free(ptr)
-
-#elif !P_ULIB_ALLOC_IS_CUSTOM && ULIB_OS_IS_POSIX && !defined(__STRICT_ANSI__)
-
-#include <stdlib.h>
-
-ULIB_INLINE void *p_ulib_aligned_alloc(size_t size, size_t alignment) {
-    void *ptr;
-    return posix_memalign(&ptr, alignment, size) ? NULL : ptr;
-}
-
-#define ulib_aligned_alloc(size, alignment) p_ulib_aligned_alloc(size, p_ulib_align_min(alignment))
-#define ulib_aligned_free(ptr) ulib_free(ptr)
-
-#else
-
-ULIB_INLINE void *p_ulib_align_ptr(void *ptr, size_t alignment) {
-    if (!ptr) return NULL;
-    char *const start = (char *)ptr + sizeof(void *);
-    size_t const misalign = (size_t)((uintptr_t)start & (uintptr_t)(alignment - 1));
-    char *const aligned = misalign ? start + (alignment - misalign) : start;
-    ((void **)aligned)[-1] = ptr;
-    return aligned;
-}
-
-ULIB_INLINE void *p_ulib_aligned_base(void *ptr) {
-    return ptr ? ((void **)ptr)[-1] : NULL;
-}
-
-#define ulib_aligned_alloc(size, alignment)                                                        \
-    p_ulib_align_ptr(ulib_malloc((size) + sizeof(void *) + p_ulib_align_min(alignment) - 1),       \
-                     p_ulib_align_min(alignment))
-#define ulib_aligned_free(ptr) ulib_free(p_ulib_aligned_base(ptr))
-
-#endif
+ULIB_END_DECLS
 
 /**
  * Allocates size bytes of uninitialized storage on the stack.

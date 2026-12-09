@@ -11,7 +11,6 @@
 #include "ulib_ret_t.h"
 #include "unumber.h"
 #include "ustring.h"
-#include "ustring_raw.h"
 #include "uvec_builtin.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -26,8 +25,14 @@ ulib_ret ustrbuf_append_format(UStrBuf *buf, char const *format, ...) {
 }
 
 ulib_ret ustrbuf_append_format_list(UStrBuf *buf, char const *format, va_list args) {
-    size_t length = ulib_str_flength_list(format, args);
-    size_t size = length + 1;
+    va_list args_copy;
+    va_copy(args_copy, args);
+    int const pf_ret = vsnprintf(NULL, 0, format, args_copy);
+    va_end(args_copy);
+    if (pf_ret < 0) return ULIB_ERR;
+
+    size_t const length = (size_t)pf_ret;
+    size_t const size = length + 1;
     ulib_ret ret = uvec_expand(char, buf, (ulib_uint)size);
 
     if (ret == ULIB_OK) {

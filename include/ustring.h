@@ -349,7 +349,8 @@ UString ustring_with_format_list(char const *format, va_list args);
  */
 ULIB_INLINE
 UString ustring_range(UString str, ulib_uint start, ulib_uint len) {
-    if ((start + len) > ustring_length(str)) return ustring_null;
+    ulib_uint const length = ustring_length(str);
+    if (start > length || len > length - start) return ustring_null;
     return ustring_copy(ustring_data(str) + start, len);
 }
 

@@ -44,6 +44,11 @@ UString ustring_large(char const *buf, size_t length) {
     return ret;
 }
 
+// The large size field reserves its top bit for the large flag.
+static inline bool length_fits(size_t length) {
+    return length < ((ulib_uint)-1 >> 1U);
+}
+
 UString ustring_assign(char const *buf, size_t length) {
     if (!buf) return ustring_null;
     UString ret;
@@ -60,7 +65,8 @@ UString ustring_assign(char const *buf, size_t length) {
 UString ustring_copy(char const *buf, size_t length) {
     if (!buf) return ustring_null;
     if (p_ustring_length_is_small(length)) return ustring_small(buf, length);
-    return ustring_large(ulib_str_dup(buf, length), length);
+    char const *copy = ulib_str_dup(buf, length);
+    return copy ? ustring_large(copy, length) : ustring_null;
 }
 
 UString ustring_wrap(char const *buf, size_t length) {
@@ -71,6 +77,11 @@ UString ustring_wrap(char const *buf, size_t length) {
 
 char *ustring(UString *string, size_t length) {
     char *buf;
+
+    if (!length_fits(length)) {
+        *string = ustring_null;
+        return NULL;
+    }
 
     if (p_ustring_length_is_small(length)) {
         *string = (UString)p_ustring_init_small((ulib_uint)length + 1);
@@ -147,6 +158,7 @@ ulib_uint ustring_find_last(UString string, UString needle) {
 
 bool ustring_starts_with(UString string, UString prefix) {
     ulib_uint p_len = ustring_length(prefix);
+    if (!p_len) return true;
     if (p_len > ustring_length(string)) return false;
     char const *data = ustring_data(string);
     char const *p_data = ustring_data(prefix);
@@ -156,6 +168,7 @@ bool ustring_starts_with(UString string, UString prefix) {
 bool ustring_ends_with(UString string, UString suffix) {
     ulib_uint str_len = ustring_length(string);
     ulib_uint s_len = ustring_length(suffix);
+    if (!s_len) return true;
     if (s_len > str_len) return false;
     char const *data = ustring_data(string) + str_len - s_len;
     char const *s_data = ustring_data(suffix);
@@ -191,7 +204,8 @@ int ustring_compare(UString lhs, UString rhs) {
     if (min_len) {
         char const *l_data = ustring_data(lhs);
         char const *r_data = ustring_data(rhs);
-        if ((res = *l_data - *r_data) != 0) return res;
+        // Bytes are compared as unsigned, matching memcmp.
+        if ((res = (ulib_byte)*l_data - (ulib_byte)*r_data) != 0) return res;
         res = memcmp(l_data, r_data, min_len);
     }
 
@@ -293,10 +307,11 @@ UString ustring_concat(UString const *strings, ulib_uint count) {
 UString ustring_repeating(UString string, ulib_uint times) {
     ulib_uint len = ustring_length(string);
     if (!(len && times)) return ustring_empty;
+    if (times > ULIB_UINT_MAX / len) return ustring_null;
 
     UString ret;
-    char *buf = ustring(&ret, len * times);
-    ulib_assert(buf);
+    char *buf = ustring(&ret, (size_t)len * times);
+    if (!buf) return ret;
 
     char const *data = ustring_data(string);
     for (ulib_uint i = 0; i < times; ++i, buf += len) {
@@ -310,7 +325,7 @@ UString ustring_replacing_char(UString string, char needle, char replacement) {
     ulib_uint const len = ustring_length(string);
     UString ret;
     char *buf = ustring(&ret, len);
-    if (!len) return ret;
+    if (!(len && buf)) return ret;
     memcpy(buf, ustring_data(string), len);
     for (char *cur = buf; (cur = memchr(cur, needle, len - (cur - buf))) != NULL; ++cur) {
         *cur = replacement;

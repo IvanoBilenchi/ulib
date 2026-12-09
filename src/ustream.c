@@ -376,6 +376,34 @@ end:
     return ret;
 }
 
+static ulib_ret
+uostream_buffered_writef(void *ctx, size_t *written, char const *format, va_list args) {
+    UOStreamBuffered *bs = ctx;
+    size_t const available = bs->size - (size_t)(bs->cur - bs->buf);
+    va_list args_copy;
+    va_copy(args_copy, args);
+    int const pf_ret = vsnprintf(bs->cur, available, format, args_copy);
+    va_end(args_copy);
+
+    *written = 0;
+    if (ulib_unlikely(pf_ret < 0)) return ULIB_ERR_IO;
+    size_t const len = (size_t)pf_ret;
+
+    if (len < available) {
+        bs->cur += len;
+        *written = len;
+        return ULIB_OK;
+    }
+
+    ulib_ret const ret = uostream_buffered_flush_impl(ctx);
+    // End of stream or error, don't accept more data.
+    if (bs->cur != bs->buf) return ret;
+    // Data too large to fit in buffer, let the raw stream handle it.
+    if (len >= bs->size) return uostream_writef_list(&bs->raw_stream, written, format, args);
+    // The buffer is now empty, so this attempt is guaranteed to fit.
+    return uostream_buffered_writef(ctx, written, format, args);
+}
+
 static ulib_ret uostream_buffered_flush(void *ctx) {
     UOStreamBuffered *bs = ctx;
     ulib_ret write_ret = uostream_buffered_flush_impl(bs);
@@ -447,10 +475,11 @@ ulib_ret uistream_read_all(UIStream *stream, void *buf, size_t count, size_t *re
     size_t to_read = count;
 
     uistream_with (stream) {
-        while (to_read) {
+        for (ulib_byte *cur = buf; to_read;) {
             size_t read_bytes;
-            ret = uistream_read(stream, buf, to_read, &read_bytes);
+            ret = uistream_read(stream, cur, to_read, &read_bytes);
             if (ulib_is_err(ret) || read_bytes == 0) break;
+            cur += read_bytes;
             to_read -= read_bytes;
         }
     }
@@ -580,10 +609,11 @@ ulib_ret uostream_write_all(UOStream *stream, void const *buf, size_t count, siz
     size_t to_write = count;
 
     uostream_with (stream) {
-        while (to_write) {
+        for (ulib_byte const *cur = buf; to_write;) {
             size_t written_bytes;
-            ret = uostream_write(stream, buf, to_write, &written_bytes);
-            if (ulib_is_err(ret)) break;
+            ret = uostream_write(stream, cur, to_write, &written_bytes);
+            if (ulib_is_err(ret) || written_bytes == 0) break;
+            cur += written_bytes;
             to_write -= written_bytes;
         }
     }
@@ -602,8 +632,18 @@ ulib_ret uostream_writef(UOStream *stream, size_t *written, char const *format, 
 
 static ulib_ret
 writef_list_fallback(UOStream *stream, size_t *written, char const *format, va_list args) {
-    size_t len = ulib_str_flength_list(format, args);
-    size_t size = len + 1;
+    va_list args_copy;
+    va_copy(args_copy, args);
+    int const pf_ret = vsnprintf(NULL, 0, format, args_copy);
+    va_end(args_copy);
+
+    if (ulib_unlikely(pf_ret < 0)) {
+        *written = 0;
+        return stream->state = ULIB_ERR_IO;
+    }
+
+    size_t const len = (size_t)pf_ret;
+    size_t const size = len + 1;
     char *buf = ulib_malloc(size);
 
     if (ulib_likely(buf)) {
@@ -620,8 +660,10 @@ writef_list_fallback(UOStream *stream, size_t *written, char const *format, va_l
 
 static ulib_ret writef_list(UOStream *stream, size_t *written, char const *format, va_list args) {
     if (ulib_is_err(stream->state)) return stream->state;
-    if (stream->writef) return stream->state = stream->writef(stream->ctx, written, format, args);
-    return writef_list_fallback(stream, written, format, args);
+    if (!stream->writef) return writef_list_fallback(stream, written, format, args);
+    stream->state = stream->writef(stream->ctx, written, format, args);
+    stream->written_bytes += *written;
+    return stream->state;
 }
 
 ulib_ret uostream_writef_list(UOStream *stream, size_t *written, char const *format, va_list args) {
@@ -822,6 +864,7 @@ ulib_ret uostream_buf(UOStream *stream, size_t buf_size) {
     if (ulib_unlikely(!bs)) return ULIB_ERR_MEM;
     stream->ctx = bs;
     stream->write = uostream_buffered_write;
+    stream->writef = uostream_buffered_writef;
     stream->flush = uostream_buffered_flush;
     stream->reset = uostream_buffered_reset;
     stream->free = uostream_buffered_free;

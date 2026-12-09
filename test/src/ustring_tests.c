@@ -75,6 +75,7 @@ void ustring_utils_test(void) {
     utest_assert(ulib_mem_chr_last(h, 'b', h_len) == h + 9);
     utest_assert(ulib_mem_chr_last(h, '9', h_len) == h + 12);
     utest_assert(ulib_mem_chr_last(h, 'c', h_len) == NULL);
+    utest_assert(ulib_mem_chr_last("a\xE9", 0xE9, 2) != NULL);
     utest_assert(ulib_mem_mem(h, h_len, "12", sizeof("12") - 1) == h);
     utest_assert(ulib_mem_mem(h, h_len, "123ab456ab789", sizeof("123ab456ab789") - 1) == h);
     utest_assert(ulib_mem_mem(h, h_len, "ab", sizeof("ab") - 1) == h + 3);
@@ -161,6 +162,8 @@ void ustring_test_base(void) {
     utest_assert_false(ustring_starts_with(a, ustring_literal("23")));
     utest_assert(ustring_ends_with(a, ustring_literal("89")));
     utest_assert_false(ustring_ends_with(a, ustring_literal("78")));
+    utest_assert(ustring_starts_with(a, ustring_empty));
+    utest_assert(ustring_ends_with(a, ustring_empty));
     utest_assert(ustring_equals(a, ustring_literal(str)));
     utest_assert_false(ustring_equals(a, ustring_literal("012345678")));
     utest_assert(ustring_precedes(a, ustring_literal("567")));
@@ -168,6 +171,7 @@ void ustring_test_base(void) {
     utest_assert_uint(ustring_compare(a, ustring_literal("0")), ==, 1);
     utest_assert_uint(ustring_compare(a, ustring_literal("2")), ==, -1);
     utest_assert_uint(ustring_compare(a, ustring_literal(str)), ==, 0);
+    utest_assert_int(ustring_compare(ustring_literal("a"), ustring_literal("\xE9")), <, 0);
     utest_assert_uint(ustring_hash(a), ==, ustring_hash(ustring_literal(str)));
     utest_assert_uint(ustring_hash(a), !=, ustring_hash(ustring_literal("012345678")));
 
@@ -182,6 +186,8 @@ void ustring_test_base(void) {
     b = ustring_range(a, 5, str_len - 4);
     utest_assert(ustring_is_null(b));
     ustring_deinit(&b);
+    b = ustring_range(a, ULIB_UINT_MAX, 2);
+    utest_assert(ustring_is_null(b));
     ustring_deinit(&a);
 
     UString strings[] = { ustring_literal("123"), ustring_literal("4"), ustring_literal("567") };
@@ -230,25 +236,25 @@ void ustring_test_convert(void) {
     utest_assert_ret(ustring_to_uint(a, &uint_out, 10), ULIB_ERR);
     utest_assert_ret(ustring_to_float(a, &float_out), ULIB_ERR);
 
-    a = ustring_with_format("%lld", (long long)ULIB_INT_MIN);
+    a = ustring_with_format("%" ULIB_INT_FMT, ULIB_INT_MIN);
     utest_assert_ok(ustring_to_int(a, &int_out, 10));
     utest_assert_int(int_out, ==, ULIB_INT_MIN);
     ustring_deinit(&a);
 
-    a = ustring_with_format("%llu", (unsigned long long)ULIB_UINT_MAX);
+    a = ustring_with_format("%" ULIB_UINT_FMT, ULIB_UINT_MAX);
     utest_assert_ok(ustring_to_uint(a, &uint_out, 10));
     utest_assert_uint(uint_out, ==, ULIB_UINT_MAX);
     ustring_deinit(&a);
 
-    a = ustring_with_format("%lld0", (long long)ULIB_INT_MAX);
+    a = ustring_with_format("%" ULIB_INT_FMT "0", ULIB_INT_MAX);
     utest_assert_ret(ustring_to_int(a, &int_out, 10), ULIB_ERR_BOUNDS);
     ustring_deinit(&a);
 
-    a = ustring_with_format("%lld0", (long long)ULIB_INT_MIN);
+    a = ustring_with_format("%" ULIB_INT_FMT "0", ULIB_INT_MIN);
     utest_assert_ret(ustring_to_int(a, &int_out, 10), ULIB_ERR_BOUNDS);
     ustring_deinit(&a);
 
-    a = ustring_with_format("%llu0", (unsigned long long)ULIB_UINT_MAX);
+    a = ustring_with_format("%" ULIB_UINT_FMT "0", ULIB_UINT_MAX);
     utest_assert_ret(ustring_to_uint(a, &uint_out, 10), ULIB_ERR_BOUNDS);
     ustring_deinit(&a);
 
