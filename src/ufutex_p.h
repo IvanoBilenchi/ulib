@@ -10,7 +10,6 @@
 
 #include "uattrs.h"
 #include "uplatform.h"
-#include "utime_t.h"
 
 // Platforms with native futex support. Must list exactly the backends implemented in ufutex.c,
 // which fails to compile if it cannot find one.
@@ -26,14 +25,12 @@
 
 #include "uatomic.h"
 #include "ulib_ret.h"
+#include "utime_t.h"
 #include <stdint.h>
 
 #endif
 
 ULIB_BEGIN_DECLS
-
-// The clock timed waits are measured against.
-utime_ns p_ufutex_now(void);
 
 #if P_UFUTEX_NATIVE
 

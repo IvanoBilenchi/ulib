@@ -6,7 +6,6 @@
  */
 
 #include "ufutex_p.h"
-#include "utime.h"
 
 #if P_UFUTEX_NATIVE
 
@@ -16,6 +15,7 @@
 #include "ulib_ret.h"
 #include "uplatform.h"
 #include "uthread.h"
+#include "utime.h"
 #include "uutils.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -32,11 +32,6 @@
 #include <os/clock.h>
 #include <os/os_sync_wait_on_address.h>
 #include <sys/errno.h>
-#include <time.h>
-
-static inline utime_ns futex_now(void) {
-    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-}
 
 static inline uint64_t futex_ticks(utime_ns t) {
     mach_timebase_info_data_t tb = { .numer = 1, .denom = 1 };
@@ -174,16 +169,6 @@ ulib_ret ufutex_wake_one(UAtomic(uint32_t) *addr) {
 
 #endif
 
-#ifdef FUTEX_ABSOLUTE
-
-static inline utime_ns futex_now(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ((utime_ns)ts.tv_sec * UTIME_NS_PER_S) + (utime_ns)ts.tv_nsec;
-}
-
-#endif
-
 #elif ULIB_OS_IS_WIN
 
 // MARK: - Windows
@@ -226,14 +211,9 @@ ulib_ret ufutex_wake_one(UAtomic(uint32_t) *addr) {
 
 #ifdef FUTEX_ABSOLUTE
 
+// Requires utime_get_ns to read the clock the backend's absolute deadlines are measured against.
 static inline ulib_ret futex_wait_for(UAtomic(uint32_t) *addr, uint32_t val, utime_ns timeout) {
     return futex_wait_until(addr, val, udeadline(timeout)._instant);
-}
-
-#else
-
-static inline utime_ns futex_now(void) {
-    return utime_get_ns();
 }
 
 #endif // FUTEX_ABSOLUTE
@@ -258,16 +238,6 @@ ulib_ret ufutex_wait_for(UAtomic(uint32_t) *addr, uint32_t val, utime_ns timeout
     if (!timeout) return uatomic_load_ex(addr, UMO_RELAXED) == val ? ULIB_ERR_TIMEOUT : ULIB_OK;
     if (timeout == UTIME_NS_MAX) return ufutex_wait(addr, val);
     return futex_checked(futex_wait_span(addr, val, timeout));
-}
-
-utime_ns p_ufutex_now(void) {
-    return futex_now();
-}
-
-#else // P_UFUTEX_NATIVE
-
-utime_ns p_ufutex_now(void) {
-    return utime_get_ns();
 }
 
 #endif // P_UFUTEX_NATIVE

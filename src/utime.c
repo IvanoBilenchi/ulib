@@ -437,10 +437,14 @@ utime_stamp utime_get_timestamp(void) {
         return (utime_ns)k_ticks_to_ns_floor64(ticks);
     #endif
     }
+#elif ULIB_OS_IS_APPLE
+    // The only clock os_sync_wait_on_address_with_deadline accepts, so deadlines can use it.
+    utime_ns utime_get_ns(void) {
+        return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    }
 #elif defined(TIME_UTC) || defined(CLOCK_MONOTONIC)
-    #ifdef CLOCK_MONOTONIC_RAW
-        #define p_get_timespec(t) clock_gettime(CLOCK_MONOTONIC_RAW, t)
-    #elif defined(CLOCK_MONOTONIC)
+    // Absolute futex deadlines on Linux and FreeBSD are measured against CLOCK_MONOTONIC.
+    #ifdef CLOCK_MONOTONIC
         #define p_get_timespec(t) clock_gettime(CLOCK_MONOTONIC, t)
     #else
         #define p_get_timespec(t) timespec_get(t, TIME_UTC)

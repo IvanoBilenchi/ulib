@@ -6,12 +6,11 @@
  */
 
 #include "udeadline.h"
-#include "ufutex_p.h"
-#include "utime_t.h"
+#include "utime.h"
 
 UDeadline udeadline(utime_ns timeout) {
     if (timeout == UTIME_NS_MAX) return udeadline_never();
-    utime_ns const now = p_ufutex_now();
+    utime_ns const now = utime_get_ns();
     UDeadline const d = { UTIME_NS_MAX - timeout > now ? now + timeout : UTIME_NS_MAX };
     return d;
 }
@@ -23,6 +22,6 @@ UDeadline udeadline_never(void) {
 
 utime_ns udeadline_remaining(UDeadline deadline) {
     if (deadline._instant == UTIME_NS_MAX) return UTIME_NS_MAX;
-    utime_ns const now = p_ufutex_now();
+    utime_ns const now = utime_get_ns();
     return now < deadline._instant ? deadline._instant - now : 0;
 }

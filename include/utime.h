@@ -225,9 +225,13 @@ ULIB_API
 utime_stamp utime_get_timestamp(void);
 
 /**
- * Retrieves a monotonic timestamp in nanoseconds.
+ * Retrieves a monotonic, high resolution timestamp in nanoseconds, suitable for measuring
+ * time intervals.
  *
  * @return Timestamp.
+ *
+ * @note The epoch is unspecified, and whether the timestamp advances while the system is
+ *       suspended is platform-dependent.
  */
 ULIB_API
 utime_ns utime_get_ns(void);
