@@ -374,7 +374,8 @@ typedef struct UOStream {
      *
      * @note Can be NULL, in which case a default implementation is used.
      */
-    ulib_ret (*writef)(void *ctx, size_t *written, char const *format, va_list args);
+    ulib_ret (*writef)(void *ctx, size_t *written, char const *format, va_list args)
+        ULIB_PRINTF(3, 0);
 
     /**
      * Pointer to a function that flushes the stream, writing any buffered data.
@@ -553,6 +554,7 @@ ulib_ret uostream_write_all(UOStream *stream, void const *buf, size_t count, siz
  * @return Return code.
  */
 ULIB_API
+ULIB_PRINTF(3, 4)
 ulib_ret uostream_writef(UOStream *stream, size_t *written, char const *format, ...);
 
 /**
@@ -565,6 +567,7 @@ ulib_ret uostream_writef(UOStream *stream, size_t *written, char const *format, 
  * @return Return code.
  */
 ULIB_API
+ULIB_PRINTF(3, 0)
 ulib_ret uostream_writef_list(UOStream *stream, size_t *written, char const *format, va_list args);
 
 /**

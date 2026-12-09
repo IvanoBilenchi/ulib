@@ -35,7 +35,7 @@ ULIB_BEGIN_DECLS
  * @param time Date and time.
  */
 #ifndef utime_date_fmt_args
-#define utime_date_fmt_args(time) (time).year, (time).month, (time).day
+#define utime_date_fmt_args(time) (long long)(time).year, (time).month, (time).day
 #endif
 
 /// Time of day format string.

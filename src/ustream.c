@@ -7,6 +7,7 @@
 
 #include "ustream.h"
 #include "ualloc.h"
+#include "uattrs.h"
 #include "ulib_ret.h"
 #include "ulib_ret_t.h"
 #include "ulock.h"
@@ -72,6 +73,7 @@ static ulib_ret ustream_file_write(void *file, void const *buf, size_t count, si
     return count != *written ? ULIB_ERR_IO : ULIB_OK;
 }
 
+ULIB_PRINTF(3, 0)
 static ulib_ret ustream_file_writef(void *file, size_t *written, char const *format, va_list args) {
     int pf_ret = vfprintf(file, format, args);
     ulib_ret ret;
@@ -127,6 +129,7 @@ static ulib_ret ustream_buf_write(void *ctx, void const *buf, size_t count, size
     return ret;
 }
 
+ULIB_PRINTF(3, 0)
 static ulib_ret ustream_buf_writef(void *ctx, size_t *written, char const *format, va_list args) {
     UStreamBuf *ibuf = ctx;
     int pf_ret = vsnprintf(ibuf->cur, ibuf->size, format, args);
@@ -151,7 +154,7 @@ static ulib_ret ustream_buf_writef(void *ctx, size_t *written, char const *forma
 
 static ulib_ret ustream_buf_reset(void *ctx) {
     UStreamBuf *ibuf = ctx;
-    ibuf->size += ibuf->cur - ibuf->orig;
+    ibuf->size += (size_t)(ibuf->cur - ibuf->orig);
     ibuf->cur = ibuf->orig;
     return ULIB_OK;
 }
@@ -168,6 +171,7 @@ static ulib_ret ustream_strbuf_write(void *ctx, void const *buf, size_t count, s
     return ret;
 }
 
+ULIB_PRINTF(3, 0)
 static ulib_ret
 ustream_strbuf_writef(void *ctx, size_t *written, char const *format, va_list args) {
     ulib_uint start_count = uvec_count(char, ctx);
@@ -193,6 +197,7 @@ static ulib_ret ustream_null_write(ulib_unused void *ctx, ulib_unused void const
     return ULIB_OK;
 }
 
+ULIB_PRINTF(3, 0)
 static ulib_ret
 ustream_null_writef(ulib_unused void *ctx, size_t *written, char const *format, va_list args) {
     *written = ulib_str_flength_list(format, args);
@@ -213,6 +218,7 @@ static ulib_ret ustream_multi_write(void *ctx, void const *buf, size_t count, si
     return ret;
 }
 
+ULIB_PRINTF(3, 0)
 static ulib_ret ustream_multi_writef(void *ctx, size_t *written, char const *format, va_list args) {
     ulib_ret ret = ULIB_OK;
     *written = 0;
@@ -300,7 +306,7 @@ static ulib_ret uistream_buffered_read(void *ctx, void *buf, size_t count, size_
     bs->cur += count;
     bs->available -= count;
 
-    if (read) *read = (bbuf - (ulib_byte *)buf);
+    if (read) *read = (size_t)(bbuf - (ulib_byte *)buf);
     return ret;
 }
 
@@ -330,7 +336,7 @@ static ulib_ret uistream_buffered_free(void *ctx) {
 
 static ulib_ret uostream_buffered_flush_impl(void *ctx) {
     UOStreamBuffered *bs = ctx;
-    size_t unflushed = bs->cur - bs->buf;
+    size_t unflushed = (size_t)(bs->cur - bs->buf);
     if (!unflushed) return ULIB_OK;
 
     size_t flushed;
@@ -349,7 +355,7 @@ static ulib_ret uostream_buffered_flush_impl(void *ctx) {
 static ulib_ret uostream_buffered_write(void *ctx, void const *buf, size_t count, size_t *written) {
     UOStreamBuffered *bs = ctx;
     ulib_ret ret = ULIB_OK;
-    size_t const unflushed = bs->cur - bs->buf;
+    size_t const unflushed = (size_t)(bs->cur - bs->buf);
 
     if (unflushed + count >= bs->size) {
         // Requested write overruns buffer, flush first.
@@ -376,6 +382,7 @@ end:
     return ret;
 }
 
+ULIB_PRINTF(3, 0)
 static ulib_ret
 uostream_buffered_writef(void *ctx, size_t *written, char const *format, va_list args) {
     UOStreamBuffered *bs = ctx;
@@ -630,6 +637,7 @@ ulib_ret uostream_writef(UOStream *stream, size_t *written, char const *format, 
     return ret;
 }
 
+ULIB_PRINTF(3, 0)
 static ulib_ret
 writef_list_fallback(UOStream *stream, size_t *written, char const *format, va_list args) {
     va_list args_copy;
@@ -658,6 +666,7 @@ writef_list_fallback(UOStream *stream, size_t *written, char const *format, va_l
     return stream->state;
 }
 
+ULIB_PRINTF(3, 0)
 static ulib_ret writef_list(UOStream *stream, size_t *written, char const *format, va_list args) {
     if (ulib_is_err(stream->state)) return stream->state;
     if (!stream->writef) return writef_list_fallback(stream, written, format, args);

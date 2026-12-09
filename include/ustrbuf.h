@@ -99,6 +99,7 @@ char *ustrbuf_data(UStrBuf const *buf) {
  * @return @val{ULIB_OK} on success, otherwise @val{ULIB_ERR_MEM}.
  */
 ULIB_API
+ULIB_PRINTF(2, 3)
 ulib_ret ustrbuf_append_format(UStrBuf *buf, char const *format, ...);
 
 /**
@@ -110,6 +111,7 @@ ulib_ret ustrbuf_append_format(UStrBuf *buf, char const *format, ...);
  * @return @val{ULIB_OK} on success, otherwise @val{ULIB_ERR_MEM}.
  */
 ULIB_API
+ULIB_PRINTF(2, 0)
 ulib_ret ustrbuf_append_format_list(UStrBuf *buf, char const *format, va_list args);
 
 /**

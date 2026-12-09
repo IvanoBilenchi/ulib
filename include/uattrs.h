@@ -68,7 +68,7 @@
 #endif
 
 /// Marks inline function definitions.
-#if ULIB_DOCS
+#ifdef ULIB_DOCS
     #define ULIB_INLINE
 #else
     #define ULIB_INLINE static inline
@@ -141,6 +141,21 @@
 #endif
 
 /**
+ * Marks functions that accept a printf-style format string, so that calls to them are checked.
+ *
+ * @param fmt Position of the format string parameter, starting from 1.
+ * @param args Position of the first variadic argument, or 0 if the function takes a `va_list`.
+ *
+ * @def ULIB_PRINTF
+ */
+
+#if ULIB_CC_IS_GNU
+    #define ULIB_PRINTF(fmt, args) __attribute__((__format__(__printf__, fmt, args)))
+#else
+    #define ULIB_PRINTF(fmt, args)
+#endif
+
+/**
  * Marks variables with thread-local storage duration.
  *
  * @note If concurrency is disabled, this macro expands to nothing.
@@ -148,10 +163,8 @@
  * @def ULIB_THREAD_LOCAL
  */
 
-#if ULIB_DOCS || !ULIB_CONCURRENCY
+#if defined(ULIB_DOCS) || !ULIB_CONCURRENCY
     #define ULIB_THREAD_LOCAL
-// The native simulator backs every Zephyr thread with a host thread, so there the toolchain
-// already provides thread-local storage. Other targets need Zephyr's own implementation.
 #elif ULIB_OS_IS_ZEPHYR && !defined(CONFIG_THREAD_LOCAL_STORAGE) && !defined(CONFIG_ARCH_POSIX)
     #error "Thread-local storage requires CONFIG_THREAD_LOCAL_STORAGE"
 #elif ULIB_LANG_IS_CPP || __STDC_VERSION__ >= 202311L
@@ -174,7 +187,7 @@
  * @def ULIB_ALIGNAS
  */
 
-#if ULIB_DOCS
+#ifdef ULIB_DOCS
     #define ULIB_ALIGNAS(n)
 #elif ULIB_LANG_IS_CPP || __STDC_VERSION__ >= 202311L
     #define ULIB_ALIGNAS(n) alignas(n)

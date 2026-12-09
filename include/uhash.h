@@ -157,10 +157,10 @@ typedef enum uhash_ret {
 #define p_uhf_is_used(flag, i) (p_uhf_get(flag, i) & 2U)
 #define p_uhf_is_aux_set(flag, i) (p_uhf_get(flag, i) & 1U)
 
-#define p_uhf_set_empty(flag, i) ((flag)[(i) >> 4U] &= ~(3UL << (((i) & 0xfU) << 1U)))
-#define p_uhf_set_used_bit(flag, i) ((flag)[(i) >> 4U] |= 2UL << (((i) & 0xfU) << 1U))
-#define p_uhf_set_aux_bit(flag, i) ((flag)[(i) >> 4U] |= 1UL << (((i) & 0xfU) << 1U))
-#define p_uhf_unset_aux_bit(flag, i) ((flag)[(i) >> 4U] &= ~(1UL << (((i) & 0xfU) << 1U)))
+#define p_uhf_set_empty(flag, i) ((flag)[(i) >> 4U] &= ~((uint32_t)3U << (((i) & 0xfU) << 1U)))
+#define p_uhf_set_used_bit(flag, i) ((flag)[(i) >> 4U] |= (uint32_t)2U << (((i) & 0xfU) << 1U))
+#define p_uhf_set_aux_bit(flag, i) ((flag)[(i) >> 4U] |= (uint32_t)1U << (((i) & 0xfU) << 1U))
+#define p_uhf_unset_aux_bit(flag, i) ((flag)[(i) >> 4U] &= ~((uint32_t)1U << (((i) & 0xfU) << 1U)))
 #define p_uhf_set_del(flag, i) (p_uhf_set_empty(flag, i), p_uhf_set_aux_bit(flag, i))
 
 ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) {
@@ -290,7 +290,8 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
     }                                                                                              \
                                                                                                    \
     ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhash_size_##T(UHash_##T const *h) {                     \
-        return h->_exp ? p_uhash_size_from_exp(h->_exp) : 0;                                       \
+        if (!h->_exp) return 0;                                                                    \
+        return p_uhash_size_from_exp(h->_exp);                                                     \
     }                                                                                              \
                                                                                                    \
     ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhash_count_##T(UHash_##T const *h) {                    \

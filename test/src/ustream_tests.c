@@ -91,7 +91,7 @@ static bool istream_check_test_data(UIStream *stream) {
     char buf[32];
     size_t cumulative_read = 0;
 
-    for (size_t count = 1; true; count = urand_range(1, sizeof(buf) - 1)) {
+    for (size_t count = 1; true; count = (size_t)urand_range(1, sizeof(buf) - 1)) {
         size_t read;
         ulib_ret ret = uistream_read_all(stream, buf, count, &read);
         if (ulib_is_err(ret) || memcmp(buf, test_data + cumulative_read, read) != 0) return false;
@@ -144,7 +144,7 @@ void uistream_buffered_test(void) {
     utest_assert_ok(uistream_buf(&stream, 4));
 
     for (size_t i = 0; i < TEST_DATA_SIZE;) {
-        size_t to_read = urand_range(1, 7);
+        size_t to_read = (size_t)urand_range(1, 7);
         to_read = ulib_min(to_read, (size_t)(TEST_DATA_SIZE - i));
 
         size_t read;
@@ -248,7 +248,7 @@ void uostream_buffered_test(void) {
     utest_assert_ok(uostream_buf(&stream, 4));
 
     for (size_t i = 0; i < TEST_DATA_SIZE;) {
-        size_t to_write = urand_range(1, 7);
+        size_t to_write = (size_t)urand_range(1, 7);
         to_write = ulib_min(to_write, TEST_DATA_SIZE - i);
 
         size_t written;

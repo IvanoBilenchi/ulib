@@ -177,11 +177,11 @@ void unumber_test_round(void) {
     utest_assert_uint(ulib_div_ceil(UINT64_MAX - 1, UINT64_MAX), ==, 1);
     utest_assert_uint(ulib_div_round(UINT64_MAX - 1, UINT64_MAX), ==, 1);
 
-    for (ulib_uint y = 1; y <= 8; ++y) {
-        for (ulib_uint x = 0; x <= 40; ++x) {
-            ulib_uint const down = ulib_round_down(x, y);
-            ulib_uint const up = ulib_round_up(x, y);
-            ulib_uint const nearest = ulib_round(x, y);
+    for (unsigned y = 1; y <= 8; ++y) {
+        for (unsigned x = 0; x <= 40; ++x) {
+            unsigned const down = ulib_round_down(x, y);
+            unsigned const up = ulib_round_up(x, y);
+            unsigned const nearest = ulib_round(x, y);
 
             utest_assert_uint(down % y, ==, 0);
             utest_assert_uint(up % y, ==, 0);

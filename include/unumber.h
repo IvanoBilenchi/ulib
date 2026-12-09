@@ -397,6 +397,31 @@ P_ULIB_INT_CPP_DEF(long long, unsigned long long, ullong)
 
 #else // ULIB_LANG_IS_CPP
 
+// clang-format off
+
+// The casts must happen in functions: as a '_Generic' association, MSVC would flag casting a
+// constant to every unselected type.
+#define P_ULIB_INT_DEF(T, U, S, SS)                                                                \
+    ULIB_CONST ULIB_INLINE U p_ulib_floor2_##SS(T x) { return p_ulib_floor2_##S((U)x); }           \
+    ULIB_CONST ULIB_INLINE U p_ulib_ceil2_##SS(T x) { return p_ulib_ceil2_##S((U)x); }             \
+    ULIB_CONST ULIB_INLINE unsigned p_ulib_log2_##SS(T x) { return p_ulib_log2_##S((U)x); }        \
+    ULIB_CONST ULIB_INLINE unsigned p_ulib_ceil_log2_##SS(T x) {                                   \
+        return p_ulib_ceil_log2_##S((U)x);                                                         \
+    }                                                                                              \
+    ULIB_CONST ULIB_INLINE bool p_ulib_is_pow2_##SS(T x) { return p_ulib_is_pow2_##S((U)x); }      \
+    ULIB_CONST ULIB_INLINE bool p_ulib_is_pow2_or_zero_##SS(T x) {                                 \
+        return p_ulib_is_pow2_or_zero_##S((U)x);                                                   \
+    }
+
+P_ULIB_INT_DEF(char, unsigned char, uchar, char)
+P_ULIB_INT_DEF(signed char, unsigned char, uchar, schar)
+P_ULIB_INT_DEF(short, unsigned short, ushort, short)
+P_ULIB_INT_DEF(int, unsigned, uint, int)
+P_ULIB_INT_DEF(long, unsigned long, ulong, long)
+P_ULIB_INT_DEF(long long, unsigned long long, ullong, llong)
+
+// clang-format on
+
 #define p_ulib_uint_generic(op, x)                                                                 \
     _Generic((x),                                                                                  \
         unsigned char: p_ulib_##op##_uchar,                                                        \
@@ -404,12 +429,12 @@ P_ULIB_INT_CPP_DEF(long long, unsigned long long, ullong)
         unsigned: p_ulib_##op##_uint,                                                              \
         unsigned long: p_ulib_##op##_ulong,                                                        \
         unsigned long long: p_ulib_##op##_ullong,                                                  \
-        char: p_ulib_##op##_uchar,                                                                 \
-        signed char: p_ulib_##op##_uchar,                                                          \
-        short: p_ulib_##op##_ushort,                                                               \
-        int: p_ulib_##op##_uint,                                                                   \
-        long: p_ulib_##op##_ulong,                                                                 \
-        long long: p_ulib_##op##_ullong)
+        char: p_ulib_##op##_char,                                                                  \
+        signed char: p_ulib_##op##_schar,                                                          \
+        short: p_ulib_##op##_short,                                                                \
+        int: p_ulib_##op##_int,                                                                    \
+        long: p_ulib_##op##_long,                                                                  \
+        long long: p_ulib_##op##_llong)(x)
 
 /**
  * @addtogroup ulib_int
@@ -427,7 +452,7 @@ P_ULIB_INT_CPP_DEF(long long, unsigned long long, ullong)
  *
  * @alias T ulib_uint_floor2(T x);
  */
-#define ulib_uint_floor2(x) p_ulib_uint_generic(floor2, x)(x)
+#define ulib_uint_floor2(x) p_ulib_uint_generic(floor2, x)
 
 /**
  * Rounds `x` to the nearest power of 2 that is equal to or greater than `x`.
@@ -441,7 +466,7 @@ P_ULIB_INT_CPP_DEF(long long, unsigned long long, ullong)
  *
  * @alias T ulib_uint_ceil2(T x);
  */
-#define ulib_uint_ceil2(x) p_ulib_uint_generic(ceil2, x)(x)
+#define ulib_uint_ceil2(x) p_ulib_uint_generic(ceil2, x)
 
 /**
  * Returns the integer base 2 logarithm of `x`.
@@ -454,7 +479,7 @@ P_ULIB_INT_CPP_DEF(long long, unsigned long long, ullong)
  *
  * @alias unsigned ulib_uint_log2(T x);
  */
-#define ulib_uint_log2(x) p_ulib_uint_generic(log2, x)(x)
+#define ulib_uint_log2(x) p_ulib_uint_generic(log2, x)
 
 /**
  * Returns the integer base 2 logarithm of `x`.
@@ -467,7 +492,7 @@ P_ULIB_INT_CPP_DEF(long long, unsigned long long, ullong)
  *
  * @alias unsigned ulib_uint_ceil_log2(T x);
  */
-#define ulib_uint_ceil_log2(x) p_ulib_uint_generic(ceil_log2, x)(x)
+#define ulib_uint_ceil_log2(x) p_ulib_uint_generic(ceil_log2, x)
 
 /**
  * Checks whether `x` is a power of two.
@@ -478,7 +503,7 @@ P_ULIB_INT_CPP_DEF(long long, unsigned long long, ullong)
  *
  * @alias bool ulib_uint_is_pow2(T x);
  */
-#define ulib_uint_is_pow2(x) p_ulib_uint_generic(is_pow2, x)(x)
+#define ulib_uint_is_pow2(x) p_ulib_uint_generic(is_pow2, x)
 
 /**
  * Checks whether `x` is a power of two or zero.
@@ -489,7 +514,7 @@ P_ULIB_INT_CPP_DEF(long long, unsigned long long, ullong)
  *
  * @alias bool ulib_uint_is_pow2_or_zero(T x);
  */
-#define ulib_uint_is_pow2_or_zero(x) p_ulib_uint_generic(is_pow2_or_zero, x)(x)
+#define ulib_uint_is_pow2_or_zero(x) p_ulib_uint_generic(is_pow2_or_zero, x)
 
 /// @}
 

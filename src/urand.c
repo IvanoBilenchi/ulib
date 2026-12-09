@@ -110,7 +110,7 @@ ulib_uint urand(void) {
 
 ulib_int urand_range(ulib_int start, ulib_uint len) {
     if (len == 0) return start;
-    return (ulib_int)(start + (urand() % len));
+    return (ulib_int)((ulib_uint)start + (urand() % len));
 }
 
 ulib_float urand_float(void) {

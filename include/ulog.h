@@ -581,6 +581,7 @@ ulib_ret ulog_write_metrics(ULog *log, UMetrics const *metrics);
  * @return Return code.
  */
 ULIB_API
+ULIB_PRINTF(3, 4)
 ulib_ret ulog_write_color(ULog *log, char const *color, char const *fmt, ...);
 
 /**
@@ -606,9 +607,11 @@ ulib_ret ulog_write_newline(ULog *log);
 // Private API
 
 ULIB_API
+ULIB_PRINTF(3, 4)
 ulib_ret p_ulog(ULog *log, ULogEvent event, char const *fmt, ...);
 
 ULIB_API
+ULIB_PRINTF(4, 5)
 ulib_ret p_ulog_metrics(ULog *log, ULogEvent event, umetrics_flags flags, char const *fmt, ...);
 
 ULIB_CONST

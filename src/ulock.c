@@ -169,7 +169,7 @@ static inline void budget_update(UAtomic(p_uatomic_byte) *word, spin_t budget, s
 #define LOCK_FLAGS ((p_uatomic_byte)(LOCK_LOCKED | LOCK_PARKED))
 #define LOCK_BUDGET_SHIFT ((unsigned)2)
 #define LOCK_BUDGET_UNIT ((p_uatomic_byte)(1U << LOCK_BUDGET_SHIFT))
-#define LOCK_BUDGET_MASK ((p_uatomic_byte)(0xFFU & ~LOCK_FLAGS))
+#define LOCK_BUDGET_MASK ((p_uatomic_byte)(0xFFU & ~(unsigned)LOCK_FLAGS))
 
 #ifdef ULIB_LOCK_NO_SPIN
 

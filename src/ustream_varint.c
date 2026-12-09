@@ -66,13 +66,14 @@ ulib_ret uostream_write_varint(UOStream *stream, ulib_varint value, size_t *writ
         *cur++ = (ulib_byte)(value | VARINT_HAS_MORE_MASK);
     }
     *cur = (ulib_byte)value;
-    return uostream_write_all(stream, buffer, cur - buffer + 1, written);
+    return uostream_write_all(stream, buffer, (size_t)(cur - buffer) + 1, written);
 }
 
 ulib_ret uistream_read_svarint(UIStream *stream, ulib_svarint *value, size_t *read) {
     ulib_varint val;
     ulib_ret ret = uistream_read_varint(stream, &val, read);
-    if (ret == ULIB_OK && value) *value = (ulib_svarint)((val >> 1U) ^ -(ulib_svarint)(val & 1U));
+    if (ret == ULIB_OK && value)
+        *value = (ulib_svarint)((val >> 1U) ^ (ulib_varint)(0U - (val & 1U)));
     return ret;
 }
 

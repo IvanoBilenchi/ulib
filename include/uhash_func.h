@@ -169,7 +169,10 @@ ULIB_PURE
 ULIB_INLINE
 ulib_uint ulib_hash_kr2(char const *key) {
     ulib_uint h = 0;
-    for (; *key; ++key) h = (h << 5U) - h + (ulib_uint)(*key);
+    for (ulib_byte const *s = (ulib_byte const *)key; *s; ++s) {
+        h *= 31U;
+        h += *s;
+    }
     return h;
 }
 
@@ -187,7 +190,10 @@ ULIB_INLINE
 ulib_uint ulib_hash_mem_kr2(ulib_uint init, void const *buf, size_t size) {
     ulib_byte const *s = (ulib_byte const *)buf;
     ulib_byte const *e = s + size;
-    for (; s != e; ++s) init = (init << 5U) - init + (ulib_uint)(*s);
+    for (; s != e; ++s) {
+        init *= 31U;
+        init += *s;
+    }
     return init;
 }
 
@@ -202,7 +208,10 @@ ULIB_PURE
 ULIB_INLINE
 ulib_uint ulib_hash_djb2(char const *key) {
     ulib_uint h = 5381;
-    for (; *key; ++key) h = ((h << 5U) + h) + (ulib_uint)(*key);
+    for (ulib_byte const *s = (ulib_byte const *)key; *s; ++s) {
+        h *= 33U;
+        h += *s;
+    }
     return h;
 }
 
@@ -220,28 +229,31 @@ ULIB_INLINE
 ulib_uint ulib_hash_djb2_mem(ulib_uint init, void const *buf, size_t size) {
     ulib_byte const *s = (ulib_byte const *)buf;
     ulib_byte const *e = s + size;
-    for (; s != e; ++s) init = (init << 5U) + init + (ulib_uint)(*s);
+    for (; s != e; ++s) {
+        init *= 33U;
+        init += *s;
+    }
     return init;
 }
 
 // ulib_hash_combine constants.
 #ifdef ULIB_TINY
 
-#define P_UHASH_COMBINE_MAGIC 0x9e37U
-#define P_UHASH_COMBINE_LS 3U
-#define P_UHASH_COMBINE_RS 1U
+#define P_UHASH_COMBINE_MAGIC ((ulib_uint)0x9e37U)
+#define P_UHASH_COMBINE_MUL ((ulib_uint)(1U << 3U))
+#define P_UHASH_COMBINE_DIV ((ulib_uint)(1U << 1U))
 
 #elif defined ULIB_HUGE
 
-#define P_UHASH_COMBINE_MAGIC 0x9e3779b97f4a7c15LLU
-#define P_UHASH_COMBINE_LS 12U
-#define P_UHASH_COMBINE_RS 4U
+#define P_UHASH_COMBINE_MAGIC ((ulib_uint)0x9e3779b97f4a7c15LLU)
+#define P_UHASH_COMBINE_MUL ((ulib_uint)(1U << 12U))
+#define P_UHASH_COMBINE_DIV ((ulib_uint)(1U << 4U))
 
 #else
 
-#define P_UHASH_COMBINE_MAGIC 0x9e3779b9U
-#define P_UHASH_COMBINE_LS 6U
-#define P_UHASH_COMBINE_RS 2U
+#define P_UHASH_COMBINE_MAGIC ((ulib_uint)0x9e3779b9U)
+#define P_UHASH_COMBINE_MUL ((ulib_uint)(1U << 6U))
+#define P_UHASH_COMBINE_DIV ((ulib_uint)(1U << 2U))
 
 #endif
 
@@ -255,8 +267,13 @@ ulib_uint ulib_hash_djb2_mem(ulib_uint init, void const *buf, size_t size) {
 ULIB_CONST
 ULIB_INLINE
 ulib_uint ulib_hash_combine(ulib_uint h1, ulib_uint h2) {
-    return (h1 ^ h2) + P_UHASH_COMBINE_MAGIC + (h1 << P_UHASH_COMBINE_LS) +
-           (h2 >> P_UHASH_COMBINE_RS);
+    ulib_uint h = h1 ^ h2;
+    h += P_UHASH_COMBINE_MAGIC;
+    h1 *= P_UHASH_COMBINE_MUL;
+    h += h1;
+    h2 /= P_UHASH_COMBINE_DIV;
+    h += h2;
+    return h;
 }
 
 /// @}

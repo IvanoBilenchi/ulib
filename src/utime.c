@@ -17,6 +17,7 @@
 #include "ustring.h"
 #include "utime_p.h"
 #include "uutils.h"
+#include "uwarning.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -129,51 +130,13 @@ void utime_days_to_ymd(long long days, long long *oy, unsigned *om, unsigned *od
     *oy = y + (*om <= 2);
 }
 
-UTime utime_now(void) {
-    return utime_from_timestamp(utime_get_timestamp());
-}
+// GCC flags every store into a bit-field narrower than the stored type, even of range checked
+// values. These are the only functions that store into the fields of a UTime.
+ULIB_SUPPRESS_ONE(GCC, "-Wconversion")
 
-UTime utime_local(void) {
-    time_t timestamp = time(NULL);
-    struct tm time;
-    if (!local_time(&timestamp, &time)) return utime_from_timestamp((utime_stamp)timestamp);
-    return (UTime){
-        .year = (long long)time.tm_year + 1900,
-        .month = (unsigned)time.tm_mon + 1,
-        .day = (unsigned)time.tm_mday,
-        .hour = (unsigned)time.tm_hour,
-        .minute = (unsigned)time.tm_min,
-        .second = (unsigned)time.tm_sec,
-    };
-}
-
-UTime utime_from_timestamp(utime_stamp ts) {
-    UTime time;
-
-    int tmp = (int)(ts % SECONDS_PER_DAY);
-    ts /= SECONDS_PER_DAY;
-
-    if (tmp < 0) {
-        tmp += SECONDS_PER_DAY;
-        ts -= 1;
-    }
-
-    time.second = tmp % SECONDS_PER_MINUTE;
-    tmp /= SECONDS_PER_MINUTE;
-    time.minute = tmp % MINUTES_PER_HOUR;
-    tmp /= MINUTES_PER_HOUR;
-    time.hour = tmp;
-
-    long long year;
-    unsigned month;
-    unsigned day;
-    utime_days_to_ymd(ts, &year, &month, &day);
-
-    time.year = year;
-    time.month = month;
-    time.day = day;
-
-    return time;
+static UTime utime_make(long long year, unsigned month, unsigned day, unsigned hour,
+                        unsigned minute, unsigned second) {
+    return (UTime){ year, month, day, hour, minute, second };
 }
 
 static void utime_add_years(UTime *time, long long quantity) {
@@ -190,6 +153,40 @@ static void utime_add_months(UTime *time, long long quantity) {
     }
     utime_add_years(time, years);
     time->month = (unsigned)month + 1;
+}
+
+ULIB_SUPPRESS_END(GCC)
+
+UTime utime_now(void) {
+    return utime_from_timestamp(utime_get_timestamp());
+}
+
+UTime utime_local(void) {
+    time_t timestamp = time(NULL);
+    struct tm time;
+    if (!local_time(&timestamp, &time)) return utime_from_timestamp((utime_stamp)timestamp);
+    return utime_make((long long)time.tm_year + 1900, (unsigned)time.tm_mon + 1,
+                      (unsigned)time.tm_mday, (unsigned)time.tm_hour, (unsigned)time.tm_min,
+                      (unsigned)time.tm_sec);
+}
+
+UTime utime_from_timestamp(utime_stamp ts) {
+    long long days = ts / SECONDS_PER_DAY;
+    long long secs = ts % SECONDS_PER_DAY;
+
+    if (secs < 0) {
+        secs += SECONDS_PER_DAY;
+        days -= 1;
+    }
+
+    long long year;
+    unsigned month;
+    unsigned day;
+    utime_days_to_ymd(days, &year, &month, &day);
+
+    unsigned const s = (unsigned)secs;
+    return utime_make(year, month, day, s / SECONDS_PER_HOUR,
+                      s / SECONDS_PER_MINUTE % MINUTES_PER_HOUR, s % SECONDS_PER_MINUTE);
 }
 
 void utime_add(UTime *time, long long quantity, utime_unit unit) {
@@ -258,61 +255,56 @@ UString utime_to_string(UTime const *time) {
 }
 
 bool utime_from_string(UTime *time, UString const *string) {
-    char *ptr = (char *)ustring_data(*string);
-    char *newptr;
-    char const *const endptr = ptr + ustring_length(*string);
+    char *cur = (char *)ustring_data(*string);
+    char *next;
+    char const *const end = cur + ustring_length(*string);
 
     // Year
-    long long y = strtoll(ptr, &newptr, 10);
-    if (newptr == endptr || newptr == ptr) return false;
+    long long y = strtoll(cur, &next, 10);
+    if (next == end || next == cur) return false;
 
     // Month
-    ptr = newptr + 1;
-    unsigned long m = strtoul(ptr, &newptr, 10);
-    if (newptr == endptr || newptr == ptr || !m || m > MONTHS_PER_YEAR) return false;
+    cur = next + 1;
+    unsigned long m = strtoul(cur, &next, 10);
+    if (next == end || next == cur || !m || m > MONTHS_PER_YEAR) return false;
 
     // Day
-    ptr = newptr + 1;
-    unsigned long d = strtoul(ptr, &newptr, 10);
-    if (newptr == endptr || newptr == ptr || !d || d > utime_days_in_month(y, m)) return false;
+    cur = next + 1;
+    unsigned long d = strtoul(cur, &next, 10);
+    if (next == end || next == cur || !d || d > utime_days_in_month(y, (unsigned)m)) return false;
 
     // Hour
-    ptr = newptr + 1;
-    unsigned long h = strtoul(ptr, &newptr, 10);
-    if (newptr == endptr || newptr == ptr || h >= HOURS_PER_DAY) return false;
+    cur = next + 1;
+    unsigned long h = strtoul(cur, &next, 10);
+    if (next == end || next == cur || h >= HOURS_PER_DAY) return false;
 
     // Minute
-    ptr = newptr + 1;
-    unsigned long min = strtoul(ptr, &newptr, 10);
-    if (newptr == endptr || newptr == ptr || min >= MINUTES_PER_HOUR) return false;
+    cur = next + 1;
+    unsigned long min = strtoul(cur, &next, 10);
+    if (next == end || next == cur || min >= MINUTES_PER_HOUR) return false;
 
     // Second
-    ptr = newptr + 1;
-    unsigned long s = strtoul(ptr, &newptr, 10);
-    if (newptr == ptr || s >= SECONDS_PER_MINUTE) return false;
+    cur = next + 1;
+    unsigned long s = strtoul(cur, &next, 10);
+    if (next == cur || s >= SECONDS_PER_MINUTE) return false;
 
-    time->year = y;
-    time->month = m;
-    time->day = d;
-    time->hour = h;
-    time->minute = min;
-    time->second = s;
+    *time = utime_make(y, (unsigned)m, (unsigned)d, (unsigned)h, (unsigned)min, (unsigned)s);
 
-    ptr = newptr;
+    cur = next;
 
-    if (ptr < endptr) {
+    if (cur < end) {
         // Timezone
-        if (ptr == endptr - 1) return *ptr == 'Z' || *ptr == 'z';
+        if (cur == end - 1) return *cur == 'Z' || *cur == 'z';
 
-        newptr = NULL;
-        long tzh = strtol(ptr, &newptr, 10);
-        if (newptr == endptr || newptr == ptr || ulib_abs(tzh) > 14) return false;
+        next = NULL;
+        long tzh = strtol(cur, &next, 10);
+        if (next == end || next == cur || ulib_abs(tzh) > 14) return false;
 
-        ptr = newptr + 1;
-        min = strtoul(ptr, &newptr, 10);
-        if (newptr != endptr || newptr == ptr || min >= MINUTES_PER_HOUR) return false;
+        cur = next + 1;
+        min = strtoul(cur, &next, 10);
+        if (next != end || next == cur || min >= MINUTES_PER_HOUR) return false;
 
-        utime_to_utc(time, (int)tzh, min);
+        utime_to_utc(time, (int)tzh, (unsigned)min);
     }
 
     return true;
@@ -362,7 +354,7 @@ utime_ns utime_span_from(double quantity, utime_unit unit) {
 }
 
 double utime_span_to(utime_ns t, utime_unit unit) {
-    if (unit > UTIME_DAYS) return NAN;
+    if (unit > UTIME_DAYS) return (double)NAN;
     if (unit <= UTIME_NANOSECONDS) return (double)t;
     return (double)t / (double)unit_ns[unit];
 }

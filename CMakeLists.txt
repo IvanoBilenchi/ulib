@@ -126,10 +126,11 @@ foreach(ULIB_MACRO ${ULIB_MACRO_OVERRIDES})
 endforeach()
 
 list(APPEND ULIB_PRIVATE_DEFINES
-     ULIB_BUILDING
-     ULIB_VERSION_MAJOR=${ULIB_VERSION_MAJOR}
-     ULIB_VERSION_MINOR=${ULIB_VERSION_MINOR}
-     ULIB_VERSION_PATCH=${ULIB_VERSION_PATCH})
+    ULIB_BUILDING
+    ULIB_VERSION_MAJOR=${ULIB_VERSION_MAJOR}
+    ULIB_VERSION_MINOR=${ULIB_VERSION_MINOR}
+    ULIB_VERSION_PATCH=${ULIB_VERSION_PATCH}
+)
 
 if(MSVC)
     list(APPEND ULIB_PRIVATE_CFLAGS /W4 /wd4200 /wd4324 /wd4996)
@@ -137,10 +138,18 @@ if(MSVC)
         list(APPEND ULIB_PUBLIC_CFLAGS /experimental:c11atomics)
     endif()
 else()
-    list(APPEND ULIB_PRIVATE_CFLAGS -Wall -Wextra)
-    if(NOT ZEPHYR_BASE)
-        list(APPEND ULIB_PRIVATE_CFLAGS -Wpedantic)
-    endif()
+    list(APPEND ULIB_PRIVATE_CFLAGS
+        -Wall
+        -Wextra
+        -Wpedantic
+        -Wconversion
+        -Wsign-conversion
+        -Wdouble-promotion
+        -Wformat=2
+        -Wmissing-format-attribute
+        -Wundef
+        $<$<COMPILE_LANGUAGE:C>:-Wmissing-prototypes>
+    )
 endif()
 
 if(ULIB_LTO)
@@ -172,9 +181,10 @@ if(ULIB_CONCURRENCY)
     message(STATUS "uLib: Using ${ULIB_PARK_BUCKETS} park buckets (${ULIB_PARK_BUCKET_BITS} bits) for ${ULIB_EXPECTED_THREADS} expected threads")
 
     list(APPEND ULIB_PRIVATE_DEFINES
-         "ULIB_PARK_BUCKET_BITS=${ULIB_PARK_BUCKET_BITS}"
-         "ULIB_PARK_WAKE_BATCH=${ULIB_EXPECTED_THREADS}"
-         "ULIB_THREAD_STACK_SIZE=${ULIB_THREAD_STACK_SIZE}")
+        "ULIB_PARK_BUCKET_BITS=${ULIB_PARK_BUCKET_BITS}"
+        "ULIB_PARK_WAKE_BATCH=${ULIB_EXPECTED_THREADS}"
+        "ULIB_THREAD_STACK_SIZE=${ULIB_THREAD_STACK_SIZE}"
+    )
 endif()
 
 if(NOT ULIB_LOCK_ADAPTIVE_SPIN)
@@ -249,6 +259,11 @@ target_link_libraries(ulib PRIVATE ulib-internal)
 
 if(ZEPHYR_BASE)
     target_link_libraries(ulib PRIVATE zephyr_interface zephyr_generated_headers)
+    # Suppress warnings from Zephyr headers.
+    target_include_directories(
+        ulib SYSTEM PRIVATE
+        $<TARGET_PROPERTY:zephyr_interface,INTERFACE_INCLUDE_DIRECTORIES>
+    )
 endif()
 
 if(WIN32)

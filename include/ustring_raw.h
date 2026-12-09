@@ -109,6 +109,7 @@ char *ulib_str_dup(char const *string, size_t length);
  */
 ULIB_API
 ULIB_PURE
+ULIB_PRINTF(1, 2)
 size_t ulib_str_flength(char const *format, ...);
 
 /**
@@ -120,6 +121,7 @@ size_t ulib_str_flength(char const *format, ...);
  */
 ULIB_API
 ULIB_PURE
+ULIB_PRINTF(1, 0)
 size_t ulib_str_flength_list(char const *format, va_list args);
 
 /**

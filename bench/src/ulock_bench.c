@@ -214,12 +214,12 @@ static void worker(void *arg) {
         unsigned long const idx = lock_index(locks, per_lock);
         lw_lock(w->lw, idx);
         if (shared) {
-            state = shared_work(w->config->cs_rounds, state, &slots[idx].state);
+            state = shared_work((uint32_t)w->config->cs_rounds, state, &slots[idx].state);
         } else {
-            critical_work(w->config->cs_rounds, &slots[idx].state);
+            critical_work((uint32_t)w->config->cs_rounds, &slots[idx].state);
         }
         lw_unlock(w->lw, idx);
-        state = local_work(w->config->nc_rounds, state);
+        state = local_work((uint32_t)w->config->nc_rounds, state);
     }
     uatomic_fetch_add_ex(&sink, state, UMO_RELAXED);
 }
@@ -276,7 +276,7 @@ static void start_and_join_workers(Worker *workers, unsigned long count) {
 static UThread *create_and_start_loads(unsigned long count) {
     UThread *loads = bench_alloc(ulib_max(1, count) * sizeof(*loads));
     uatomic_store_ex(&load_stop, false, UMO_RELAXED);
-    check(ulatch(&load_ready, count));
+    check(ulatch(&load_ready, (uint32_t)count));
     for (unsigned long i = 0; i < count; ++i) {
         check(uthread(loads + i, load_worker, NULL));
         check(uthread_start(loads + i));
@@ -349,7 +349,7 @@ static void bench_pause_cost(void) {
         if (!rep || elapsed < best) best = elapsed;
     }
 
-    ulog_info("pause: %.2f ns", (double)best / rounds);
+    ulog_info("pause: %.2f ns", (double)best / (double)rounds);
 }
 
 // MARK: - Command line

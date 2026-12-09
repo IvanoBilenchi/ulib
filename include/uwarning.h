@@ -83,7 +83,7 @@
 #define ULIB_DEPRECATED_MACRO                                                                      \
     ULIB_WARNING(Deprecated. See the docstring for a possible replacement.)
 
-#if ULIB_DOCS
+#ifdef ULIB_DOCS
     #define ULIB_DEPRECATED(msg) /** @deprecated msg */
     #define ULIB_DEPRECATED_ENUM(old_val, new_val) \
         /** @deprecated Use @val{new_val} instead. */ old_val = new_val

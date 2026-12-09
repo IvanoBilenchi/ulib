@@ -31,7 +31,7 @@ UString ustring_small(char const *buf, size_t length) {
 
 ULIB_INLINE
 UString ustring_large(char const *buf, size_t length) {
-    ulib_uint const size = ((ulib_uint)length + 1) | ~((ulib_uint)-1 >> 1U);
+    ulib_uint const size = (ulib_uint)(length + 1) | (ULIB_UINT_MAX ^ (ULIB_UINT_MAX >> 1U));
     UString ret = { ._l = { ._data = buf, ._flags = { 0 } } };
     unsigned const offset = P_USTRING_FLAGS_SIZE - sizeof(ulib_uint);
 #if ULIB_CPU_BYTE_ORDER == ULIB_CPU_ORDER_LITTLE
@@ -327,7 +327,7 @@ UString ustring_replacing_char(UString string, char needle, char replacement) {
     char *buf = ustring(&ret, len);
     if (!(len && buf)) return ret;
     memcpy(buf, ustring_data(string), len);
-    for (char *cur = buf; (cur = memchr(cur, needle, len - (cur - buf))) != NULL; ++cur) {
+    for (char *cur = buf; (cur = memchr(cur, needle, len - (size_t)(cur - buf))) != NULL; ++cur) {
         *cur = replacement;
     }
     return ret;

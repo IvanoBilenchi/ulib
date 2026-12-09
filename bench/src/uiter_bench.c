@@ -10,7 +10,7 @@
 #include <stdlib.h>
 
 static inline ulib_uint compute_str(UString *str) {
-    return *ustring_data(*str);
+    return (ulib_uint)*ustring_data(*str);
 }
 
 static ulib_uint

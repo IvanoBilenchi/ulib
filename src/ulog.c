@@ -17,6 +17,7 @@
 #include "ustream.h"
 #include "ustring.h"
 #include "utime.h"
+#include "uwarning.h"
 #include <stdarg.h>
 #include <stddef.h>
 #include <string.h>
@@ -133,7 +134,10 @@ ulib_ret ulog_write_footer(ULog *log, ULogEvent const *event) {
 }
 
 ulib_ret ulog_write_msg(ULog *log, ULogMsg msg) {
+    // The format string was checked where it was captured, by the format attribute of 'p_ulog'.
+    ULIB_SUPPRESS_ONE(GNUC, "-Wformat-nonliteral")
     return uostream_writef_list(log->stream, NULL, msg.fmt, msg.args);
+    ULIB_SUPPRESS_END(GNUC)
 }
 
 ulib_ret ulog_write_date(ULog *log) {

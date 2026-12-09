@@ -49,7 +49,7 @@ void urand_float_test(void) {
     }
 
     for (unsigned i = 0; i < 100; ++i) {
-        val = urand_float_range(-10.0F, 20.0F);
+        val = urand_float_range(-10, 20);
         utest_assert_float(val, >=, -10.0F);
         utest_assert_float(val, <, 10.0F);
     }

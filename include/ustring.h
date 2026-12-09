@@ -323,6 +323,7 @@ UString ustring_dup(UString string);
  * @destructor{ustring_deinit}
  */
 ULIB_API
+ULIB_PRINTF(1, 2)
 UString ustring_with_format(char const *format, ...);
 
 /**
@@ -335,6 +336,7 @@ UString ustring_with_format(char const *format, ...);
  * @destructor{ustring_deinit}
  */
 ULIB_API
+ULIB_PRINTF(1, 0)
 UString ustring_with_format_list(char const *format, va_list args);
 
 /**

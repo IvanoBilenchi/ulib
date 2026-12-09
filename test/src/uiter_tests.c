@@ -131,7 +131,7 @@ void uiter_test_map(void) {
     unsigned i = 0;
 
     uiter_foreach (unsigned, &iter, val) {
-        unsigned const idx = i++ % expected_len; // Silence analyzer warning about OOB access.
+        size_t const idx = i++ % expected_len; // Silence analyzer warning about OOB access.
         utest_assert_uint(*val, ==, expected[idx]);
     }
 

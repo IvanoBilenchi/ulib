@@ -145,14 +145,14 @@ void utime_test_date(void) {
     UTime b = utime_from_timestamp(utime_to_timestamp(&a));
     utest_assert(utime_equals(&a, &b));
 
-    b.day += 1;
+    b.day = 15;
 
     utest_assert_int(utime_diff(&a, &b, UTIME_SECONDS), ==, -86400);
     utest_assert_int(utime_diff(&a, &b, UTIME_MINUTES), ==, -1440);
     utest_assert_int(utime_diff(&a, &b, UTIME_HOURS), ==, -24);
 
     b.year -= 2;
-    b.month += 5;
+    b.month = 7;
 
     utest_assert_int(utime_diff(&a, &b, UTIME_YEARS), ==, 1);
     utest_assert_int(utime_diff(&a, &b, UTIME_MONTHS), ==, 19);

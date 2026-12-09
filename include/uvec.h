@@ -468,7 +468,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
             p_uvec_copy_items(T, data + start, array, n);                                          \
             return;                                                                                \
         }                                                                                          \
-        ulib_uint const before = alias < start ? ulib_min(n, start - alias) : 0;                   \
+        ulib_uint const before = alias < start ? ulib_min(n, (ulib_uint)(start - alias)) : 0;      \
         p_uvec_copy_items(T, data + start, data + alias, before);                                  \
         p_uvec_copy_items(T, data + start + before, data + alias + before + n, n - before);        \
     }                                                                                              \
@@ -595,7 +595,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
                                                                                                    \
     ATTRS void uvec_remove_range_##T(UVec(T) *vec, ulib_uint start, ulib_uint n) {                 \
         if (!n) return;                                                                            \
-        ulib_uint const move_aside = uvec_count(T, vec) - (start + n);                             \
+        ulib_uint const move_aside = (ulib_uint)(uvec_count(T, vec) - (start + n));                \
         if (move_aside) {                                                                          \
             T *const data = uvec_data(T, vec) + start;                                             \
             p_uvec_move_items(T, data, data + n, move_aside);                                      \
@@ -842,7 +842,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
                 ulib_uint const l_len = p_uvec_qsort_partition_##T(a + start, len);                \
                 ulib_uint const r_len = len - l_len;                                               \
                 bool const left_first = l_len < r_len;                                             \
-                stack[top++] = left_first ? start + l_len : start;                                 \
+                stack[top++] = left_first ? (ulib_uint)(start + l_len) : start;                    \
                 stack[top++] = left_first ? r_len : l_len;                                         \
                 if (!left_first) start += l_len;                                                   \
                 len = left_first ? l_len : r_len;                                                  \
@@ -931,7 +931,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
                                                                                                    \
     ULIB_INLINE void p_uvec_##TYPE##_heapq_down_##T(T *heap, ulib_uint len, ulib_uint i) {         \
         while (true) {                                                                             \
-            ulib_uint l = (i << 1) + 1;                                                            \
+            ulib_uint l = (ulib_uint)((i << 1U) + 1);                                              \
             if (l >= len) break;                                                                   \
             ulib_uint r = l + 1;                                                                   \
             ulib_uint swap = compare_func(heap[l], heap[i]) ? l : i;                               \
@@ -945,7 +945,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     ULIB_INLINE void p_uvec_##TYPE##_heapq_up_##T(T *heap, ulib_uint i) {                          \
         T e = heap[i];                                                                             \
         while (i) {                                                                                \
-            ulib_uint parent = (i - 1) >> 1;                                                       \
+            ulib_uint parent = (ulib_uint)((i - 1U) >> 1U);                                        \
             if (compare_func(heap[parent], e)) break;                                              \
             heap[i] = heap[parent];                                                                \
             i = parent;                                                                            \

@@ -167,7 +167,7 @@ bool utest_passed(void);
  *
  * @alias void utest_assert(bool exp);
  */
-#define utest_assert(exp) utest_assert_msg(exp, "\"" #exp "\" must be true")
+#define utest_assert(exp) utest_assert_msg(exp, "\"%s\" must be true", #exp)
 
 /**
  * Asserts that the specified expression is false.
@@ -176,7 +176,7 @@ bool utest_passed(void);
  *
  * @alias void utest_assert_false(bool exp);
  */
-#define utest_assert_false(exp) utest_assert_msg(!(exp), "\"" #exp "\" must be false")
+#define utest_assert_false(exp) utest_assert_msg(!(exp), "\"%s\" must be false", #exp)
 
 /**
  * Asserts that the specified return code is equal to the expected value.
@@ -193,7 +193,7 @@ bool utest_passed(void);
         if (utest_ret == utest_val) break;                                                         \
         UString const utest_ret_name = ulib_ret_to_name(utest_ret);                                \
         UString const utest_val_name = ulib_ret_to_name(utest_val);                                \
-        utest_log_failure_reason("\"" #ret "\" must be equal to \"%s\", found \"%s\"",             \
+        utest_log_failure_reason("\"%s\" must be equal to \"%s\", found \"%s\"", #ret,             \
                                  ustring_data(utest_val_name), ustring_data(utest_ret_name));      \
         utest_fail();                                                                              \
     } while (0)
@@ -214,7 +214,7 @@ bool utest_passed(void);
  *
  * @alias void utest_assert_null(void *ptr);
  */
-#define utest_assert_null(ptr) utest_assert_msg(!(ptr), "\"" #ptr "\" must be NULL")
+#define utest_assert_null(ptr) utest_assert_msg(!(ptr), "\"%s\" must be NULL", #ptr)
 
 /**
  * Assert that the specified pointer must not be NULL.
@@ -223,7 +223,7 @@ bool utest_passed(void);
  *
  * @alias void utest_assert_not_null(void *ptr);
  */
-#define utest_assert_not_null(ptr) utest_assert_msg(ptr, "\"" #ptr "\" must not be NULL")
+#define utest_assert_not_null(ptr) utest_assert_msg(ptr, "\"%s\" must not be NULL", #ptr)
 
 /**
  * Assert that `A OP B` must be true, where `A` and `B` are enum values.
@@ -236,9 +236,8 @@ bool utest_passed(void);
     do {                                                                                           \
         int utest_A = (int)(A);                                                                    \
         int utest_B = (int)(B);                                                                    \
-        utest_assert_msg(utest_A OP utest_B,                                                       \
-                         "\"" #A "\" must be " #OP " " #B " (%d), found \"%d\"", utest_B,          \
-                         utest_A);                                                                 \
+        utest_assert_msg(utest_A OP utest_B, "\"%s\" must be " #OP " %s (%d), found \"%d\"", #A,   \
+                         #B, utest_B, utest_A);                                                    \
     } while (0)
 
 /**
@@ -252,8 +251,8 @@ bool utest_passed(void);
     do {                                                                                           \
         long long utest_A = (long long)(A);                                                        \
         long long utest_B = (long long)(B);                                                        \
-        utest_assert_msg(utest_A OP utest_B,                                                       \
-                         "\"" #A "\" must be " #OP " \"%lld\", found \"%lld\"", utest_B, utest_A); \
+        utest_assert_msg(utest_A OP utest_B, "\"%s\" must be " #OP " \"%lld\", found \"%lld\"",    \
+                         #A, utest_B, utest_A);                                                    \
     } while (0)
 
 /**
@@ -267,8 +266,8 @@ bool utest_passed(void);
     do {                                                                                           \
         unsigned long long utest_A = (unsigned long long)(A);                                      \
         unsigned long long utest_B = (unsigned long long)(B);                                      \
-        utest_assert_msg(utest_A OP utest_B,                                                       \
-                         "\"" #A "\" must be " #OP " \"%llu\", found \"%llu\"", utest_B, utest_A); \
+        utest_assert_msg(utest_A OP utest_B, "\"%s\" must be " #OP " \"%llu\", found \"%llu\"",    \
+                         #A, utest_B, utest_A);                                                    \
     } while (0)
 
 /**
@@ -282,7 +281,7 @@ bool utest_passed(void);
     do {                                                                                           \
         double utest_A = (double)(A);                                                              \
         double utest_B = (double)(B);                                                              \
-        utest_assert_msg(utest_A OP utest_B, "\"" #A "\" must be " #OP " \"%f\", found \"%f\"",    \
+        utest_assert_msg(utest_A OP utest_B, "\"%s\" must be " #OP " \"%f\", found \"%f\"", #A,    \
                          utest_B, utest_A);                                                        \
     } while (0)
 
@@ -297,7 +296,7 @@ bool utest_passed(void);
     do {                                                                                           \
         void *utest_A = (void *)(A);                                                               \
         void *utest_B = (void *)(B);                                                               \
-        utest_assert_msg(utest_A OP utest_B, "\"" #A "\" must be " #OP " \"%p\", found \"%p\"",    \
+        utest_assert_msg(utest_A OP utest_B, "\"%s\" must be " #OP " \"%p\", found \"%p\"", #A,    \
                          utest_B, utest_A);                                                        \
     } while (0)
 
@@ -313,7 +312,7 @@ bool utest_passed(void);
         char const *utest_A = (A);                                                                 \
         char const *utest_B = (B);                                                                 \
         utest_assert_msg(strcmp(utest_A, utest_B) OP 0,                                            \
-                         "\"" #A "\" must be " #OP " \"%s\", found \"%s\"", utest_B, utest_A);     \
+                         "\"%s\" must be " #OP " \"%s\", found \"%s\"", #A, utest_B, utest_A);     \
     } while (0)
 
 /**
@@ -326,7 +325,7 @@ bool utest_passed(void);
  */
 #define utest_assert_buf(A, OP, B, SIZE)                                                           \
     utest_assert_msg(memcmp(A, B, SIZE) OP 0,                                                      \
-                     "Contents of \"" #A "\" must be " #OP " to those of \"" #B "\"")
+                     "Contents of \"%s\" must be " #OP " to those of \"%s\"", #A, #B)
 
 /**
  * Assert that `#ustring_compare(A, B) OP 0` must be true.
@@ -340,7 +339,7 @@ bool utest_passed(void);
         UString utest_A = (A);                                                                     \
         UString utest_B = (B);                                                                     \
         utest_assert_msg(ustring_compare(utest_A, utest_B) OP 0,                                   \
-                         "\"" #A "\" must be " #OP " \"%s\", found \"%s\"", ustring_data(utest_B), \
+                         "\"%s\" must be " #OP " \"%s\", found \"%s\"", #A, ustring_data(utest_B), \
                          ustring_data(utest_A));                                                   \
     } while (0)
 
@@ -355,7 +354,7 @@ bool utest_passed(void);
 #define utest_assert_fatal(exp)                                                                    \
     do {                                                                                           \
         if (!(exp)) {                                                                              \
-            ulog(ulog_main, ULOG_INFO, &p_utest_event_fatal, "\"" #exp "\" must be true");         \
+            ulog(ulog_main, ULOG_INFO, &p_utest_event_fatal, "\"%s\" must be true", #exp);         \
             abort();                                                                               \
         }                                                                                          \
     } while (0)
