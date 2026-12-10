@@ -7,10 +7,17 @@
 
 #include "uhash_tests.h"
 #include "ulib.h"
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-enum { MAX_VAL = 100 };
+enum {
+    MAX_VAL = 100,
+    // Just below the load bound of a 64-bucket table, which keeps probe runs long.
+    CHURN_KEYS = 47,
+    CHURN_OPS = 20000,
+    CHURN_SEED = 7,
+};
 
 UHASH_INIT(IntHash, uint32_t, uint32_t, ulib_hash_int32, ulib_eq)
 UHASH_INIT_PI(IntHashPi, uint32_t, uint32_t, NULL, NULL)
@@ -224,6 +231,69 @@ void uhash_test_set(void) {
     utest_assert_uint(element, ==, MAX_VAL);
 
     uhash_deinit(IntHash, &set);
+}
+
+static void churn_check(UHash(IntHash) const *map, bool const *present) {
+    ulib_uint count = 0;
+    for (uint32_t k = 0; k < CHURN_KEYS; ++k) {
+        if (present[k]) {
+            utest_assert_uint(uhmap_get(IntHash, map, k, UINT32_MAX), ==, k * 3U);
+            ++count;
+        } else {
+            utest_assert_false(uhash_contains(IntHash, map, k));
+        }
+    }
+    utest_assert_uint(uhash_count(IntHash, map), ==, count);
+}
+
+static void churn_check_set_op(bool const *present, bool intersect) {
+    UHash(IntHash) set = uhset(IntHash);
+    UHash(IntHash) other = uhset(IntHash);
+    for (uint32_t k = 0; k < CHURN_KEYS; ++k) {
+        if (present[k]) utest_assert_ok(uhset_insert(IntHash, &set, k));
+        if (k % 3 == 0) utest_assert_ok(uhset_insert(IntHash, &other, k));
+    }
+
+    if (intersect) {
+        utest_assert_ok(uhset_intersect(IntHash, &set, &other, NULL));
+    } else {
+        utest_assert_ok(uhset_diff(IntHash, &set, &other, NULL));
+    }
+
+    for (uint32_t k = 0; k < CHURN_KEYS; ++k) {
+        bool const in_other = k % 3 == 0;
+        utest_assert(uhash_contains(IntHash, &set, k) == (present[k] && in_other == intersect));
+    }
+
+    uhash_deinit(IntHash, &set);
+    uhash_deinit(IntHash, &other);
+}
+
+void uhash_test_churn(void) {
+    UHash(IntHash) map = uhmap(IntHash);
+    bool present[CHURN_KEYS] = { 0 };
+    urand_set_seed(CHURN_SEED);
+
+    for (unsigned op = 0; op < CHURN_OPS; ++op) {
+        uint32_t const k = (uint32_t)urand_range(0, CHURN_KEYS);
+        if (present[k]) {
+            utest_assert(uhmap_remove(IntHash, &map, k));
+        } else {
+            utest_assert_ok(uhmap_set(IntHash, &map, k, k * 3U, NULL));
+        }
+        present[k] = !present[k];
+        churn_check(&map, present);
+    }
+
+    uhash_deinit(IntHash, &map);
+
+    bool all[CHURN_KEYS];
+    for (unsigned k = 0; k < CHURN_KEYS; ++k) all[k] = true;
+
+    churn_check_set_op(present, true);
+    churn_check_set_op(present, false);
+    churn_check_set_op(all, true);
+    churn_check_set_op(all, false);
 }
 
 void uhash_test_per_instance(void) {

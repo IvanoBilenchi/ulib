@@ -42,6 +42,9 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ustring_starts_with` and `ustring_ends_with` now return true for an empty affix.
 - `UHash` maps hashes to buckets via Fibonacci hashing, so keys differing only in their high bits
   (e.g. strided integers or aligned pointers) no longer collide. This changes iteration order.
+- `UHash` now uses linear probing and deletes entries by shifting back the ones that follow,
+  rather than leaving markers. `uhash_delete` can therefore move other entries, invalidating
+  their indices.
 
 ### Removed
 - `ULIB_LITTLE_ENDIAN`, superseded by `ULIB_CPU_BYTE_ORDER`.

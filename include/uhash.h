@@ -149,19 +149,12 @@ typedef enum uhash_ret {
 #define P_UHASH_SIZE_MAX ulib_uint_pow2((sizeof(ulib_uint) * CHAR_BIT) - 1)
 
 // Flags manipulation macros.
-#define p_uhf_size(m) ((m) <= 16 ? 1 : (m) >> 4U)
-#define p_uhf_size_from_exp(e) ((e) <= 4U ? 1U : p_uhash_size_from_exp((e) - 4U))
-
-#define p_uhf_get(flag, i) ((flag)[(i) >> 4U] >> (((i) & 0xfU) << 1U))
-#define p_uhf_is_used_or_del(flag, i) (p_uhf_get(flag, i) & 3U)
-#define p_uhf_is_used(flag, i) (p_uhf_get(flag, i) & 2U)
-#define p_uhf_is_aux_set(flag, i) (p_uhf_get(flag, i) & 1U)
-
-#define p_uhf_set_empty(flag, i) ((flag)[(i) >> 4U] &= ~((uint32_t)3U << (((i) & 0xfU) << 1U)))
-#define p_uhf_set_used_bit(flag, i) ((flag)[(i) >> 4U] |= (uint32_t)2U << (((i) & 0xfU) << 1U))
-#define p_uhf_set_aux_bit(flag, i) ((flag)[(i) >> 4U] |= (uint32_t)1U << (((i) & 0xfU) << 1U))
-#define p_uhf_unset_aux_bit(flag, i) ((flag)[(i) >> 4U] &= ~((uint32_t)1U << (((i) & 0xfU) << 1U)))
-#define p_uhf_set_del(flag, i) (p_uhf_set_empty(flag, i), p_uhf_set_aux_bit(flag, i))
+#define p_uhf_size(m) ((m) <= 32 ? 1 : (m) >> 5U)
+#define p_uhf_size_from_exp(e) ((e) <= 5U ? 1U : p_uhash_size_from_exp((e) - 5U))
+#define p_uhf_bit(i) ((uint32_t)1U << ((i) & 0x1fU))
+#define p_uhf_is_used(flag, i) ((flag)[(i) >> 5U] & p_uhf_bit(i))
+#define p_uhf_set_used(flag, i) ((flag)[(i) >> 5U] |= p_uhf_bit(i))
+#define p_uhf_set_empty(flag, i) ((flag)[(i) >> 5U] &= ~p_uhf_bit(i))
 
 ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) {
     return (buckets >> 1U) + (buckets >> 2U); // 0.75 * buckets
@@ -172,7 +165,6 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         /** @cond */                                                                               \
         ulib_byte _is_map;                                                                         \
         ulib_byte _exp;                                                                            \
-        ulib_uint _occupied;                                                                       \
         ulib_uint _count;                                                                          \
         uint32_t *_flags;                                                                          \
         uh_key *_keys;                                                                             \
@@ -508,7 +500,7 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         if (!new_keys) {                                                                           \
             /* The flags may have shrunk below the current size, so the table is emptied. */       \
             dest->_exp = 0;                                                                        \
-            dest->_count = dest->_occupied = 0;                                                    \
+            dest->_count = 0;                                                                      \
             return ULIB_ERR_MEM;                                                                   \
         }                                                                                          \
         dest->_keys = new_keys;                                                                    \
@@ -517,16 +509,15 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         p_uhash_copy_items(uh_key, new_keys, src->_keys, size);                                    \
         dest->_exp = src->_exp;                                                                    \
         dest->_is_map = 0;                                                                         \
-        dest->_occupied = src->_occupied;                                                          \
         dest->_count = src->_count;                                                                \
                                                                                                    \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
     ATTRS void uhash_clear_##T(UHash_##T *h) {                                                     \
-        if (!h->_occupied) return;                                                                 \
+        if (!h->_count) return;                                                                    \
         memset(h->_flags, 0, p_uhf_size_from_exp(h->_exp) * sizeof(uint32_t));                     \
-        h->_count = h->_occupied = 0;                                                              \
+        h->_count = 0;                                                                             \
     }                                                                                              \
                                                                                                    \
     ATTRS ulib_uint uhash_get_##T(UHash_##T const *h, uh_key key) {                                \
@@ -534,11 +525,10 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
                                                                                                    \
         ulib_uint const mask = uhash_size_##T(h) - 1;                                              \
         ulib_uint i = ulib_hash_fib((ulib_uint)hash_func(key), h->_exp);                           \
-        ulib_uint step = 0;                                                                        \
                                                                                                    \
-        while (p_uhf_is_used_or_del(h->_flags, i)) {                                               \
+        while (p_uhf_is_used(h->_flags, i)) {                                                      \
             if (p_uhf_is_used(h->_flags, i) && equal_func(h->_keys[i], key)) return i;             \
-            i = (i + (++step)) & mask;                                                             \
+            i = (i + 1U) & mask;                                                                   \
         }                                                                                          \
                                                                                                    \
         return UHASH_INDEX_MISSING;                                                                \
@@ -575,10 +565,9 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
             /* NOLINTBEGIN(clang-analyzer-core.uninitialized.Assign) */                            \
             while (true) {                                                                         \
                 ulib_uint i = ulib_hash_fib((ulib_uint)hash_func(key), new_exp);                   \
-                ulib_uint step = 0;                                                                \
                                                                                                    \
-                while (p_uhf_is_used_or_del(new_flags, i)) i = (i + (++step)) & mask;              \
-                p_uhf_set_used_bit(new_flags, i);                                                  \
+                while (p_uhf_is_used(new_flags, i)) i = (i + 1U) & mask;                           \
+                p_uhf_set_used(new_flags, i);                                                      \
                                                                                                    \
                 if (i < cur_size && p_uhf_is_used(h->_flags, i)) {                                 \
                     ulib_swap(uh_key, key, h->_keys[i]);                                           \
@@ -595,7 +584,6 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
                                                                                                    \
         ulib_free(h->_flags);                                                                      \
         h->_flags = new_flags;                                                                     \
-        h->_occupied = h->_count;                                                                  \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
@@ -618,8 +606,7 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
     ULIB_INLINE ulib_ret p_uhash_bookkeeping_##T(UHash_##T *h) {                                   \
         ulib_uint const size = uhash_size_##T(h);                                                  \
         ulib_uint const upper_bound = uhash_upper_bound(size);                                     \
-        if (h->_occupied < upper_bound) return ULIB_OK;                                            \
-        if (upper_bound > (h->_count << 1U)) return p_uhash_rehash_##T(h, h->_exp);                \
+        if (h->_count < upper_bound) return ULIB_OK;                                               \
         return uhash_resize_##T(h, size + 1);                                                      \
     }                                                                                              \
                                                                                                    \
@@ -636,27 +623,16 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         ret = ULIB_NO;                                                                             \
         ulib_uint const mask = uhash_size_##T(h) - 1;                                              \
         ulib_uint i = ulib_hash_fib((ulib_uint)hash_func(key), h->_exp);                           \
-        ulib_uint step = 0;                                                                        \
-        ulib_uint last_del = UHASH_INDEX_MISSING;                                                  \
                                                                                                    \
-        while (p_uhf_is_used_or_del(h->_flags, i)) {                                               \
-            if (!p_uhf_is_used(h->_flags, i))                                                      \
-                last_del = i;                                                                      \
-            else if (equal_func(h->_keys[i], key))                                                 \
-                goto end;                                                                          \
-            i = (i + (++step)) & mask;                                                             \
+        while (p_uhf_is_used(h->_flags, i)) {                                                      \
+            if (equal_func(h->_keys[i], key)) goto end;                                            \
+            i = (i + 1U) & mask;                                                                   \
         }                                                                                          \
                                                                                                    \
         ret = ULIB_OK;                                                                             \
-        if (last_del == UHASH_INDEX_MISSING) {                                                     \
-            h->_occupied++;                                                                        \
-        } else {                                                                                   \
-            i = last_del;                                                                          \
-        }                                                                                          \
-                                                                                                   \
         h->_count++;                                                                               \
         h->_keys[i] = key;                                                                         \
-        p_uhf_set_used_bit(h->_flags, i);                                                          \
+        p_uhf_set_used(h->_flags, i);                                                              \
                                                                                                    \
     end:                                                                                           \
         if (idx) *idx = i;                                                                         \
@@ -665,7 +641,18 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
                                                                                                    \
     ATTRS void uhash_delete_##T(UHash_##T *h, ulib_uint k) {                                       \
         if (!p_uhf_is_used(h->_flags, k)) return;                                                  \
-        p_uhf_set_del(h->_flags, k);                                                               \
+        ulib_uint const mask = uhash_size_##T(h) - 1;                                              \
+                                                                                                   \
+        /* An entry can fill the hole unless its home bucket lies between the two. */              \
+        for (ulib_uint i = (k + 1U) & mask; p_uhf_is_used(h->_flags, i); i = (i + 1U) & mask) {    \
+            ulib_uint const home = ulib_hash_fib((ulib_uint)hash_func(h->_keys[i]), h->_exp);      \
+            if (((i - home) & mask) < ((i - k) & mask)) continue;                                  \
+            h->_keys[k] = h->_keys[i];                                                             \
+            if (h->_is_map) h->_vals[k] = h->_vals[i];                                             \
+            k = i;                                                                                 \
+        }                                                                                          \
+                                                                                                   \
+        p_uhf_set_empty(h->_flags, k);                                                             \
         h->_count--;                                                                               \
     }                                                                                              \
                                                                                                    \
@@ -770,10 +757,14 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
                                                                                                    \
     ATTRS ulib_ret uhset_intersect_##T(UHash_##T *h1, UHash_##T const *h2, UHash_##T *diff) {      \
         ulib_uint const h1_size = uhash_size_##T(h1);                                              \
-        for (ulib_uint i = 0; i < h1_size; ++i) {                                                  \
-            if (!uhash_exists(T, h1, i) || uhash_contains(T, h2, h1->_keys[i])) continue;          \
+        for (ulib_uint i = 0; i < h1_size;) {                                                      \
+            if (!uhash_exists(T, h1, i) || uhash_contains(T, h2, h1->_keys[i])) {                  \
+                ++i;                                                                               \
+                continue;                                                                          \
+            }                                                                                      \
             if (diff && uhset_insert_##T(diff, h1->_keys[i], NULL) == ULIB_ERR_MEM)                \
                 return ULIB_ERR_MEM;                                                               \
+            /* Deleting can move a later entry into slot i, so it is examined again. */            \
             uhash_delete_##T(h1, i);                                                               \
         }                                                                                          \
         return ULIB_OK;                                                                            \
@@ -781,10 +772,14 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
                                                                                                    \
     ATTRS ulib_ret uhset_diff_##T(UHash_##T *h1, UHash_##T const *h2, UHash_##T *inter) {          \
         ulib_uint const h1_size = uhash_size_##T(h1);                                              \
-        for (ulib_uint i = 0; i < h1_size; ++i) {                                                  \
-            if (!(uhash_exists(T, h1, i) && uhash_contains(T, h2, h1->_keys[i]))) continue;        \
+        for (ulib_uint i = 0; i < h1_size;) {                                                      \
+            if (!(uhash_exists(T, h1, i) && uhash_contains(T, h2, h1->_keys[i]))) {                \
+                ++i;                                                                               \
+                continue;                                                                          \
+            }                                                                                      \
             if (inter && uhset_insert_##T(inter, h1->_keys[i], NULL) == ULIB_ERR_MEM)              \
                 return ULIB_ERR_MEM;                                                               \
+            /* Deleting can move a later entry into slot i, so it is examined again. */            \
             uhash_delete_##T(h1, i);                                                               \
         }                                                                                          \
         return ULIB_OK;                                                                            \
@@ -1139,6 +1134,8 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
 
 /**
  * Deletes the bucket at the specified index.
+ *
+ * @note Deleting can move other entries to different buckets, invalidating their indices.
  *
  * @param T Hash table type.
  * @param h Hash table instance.
