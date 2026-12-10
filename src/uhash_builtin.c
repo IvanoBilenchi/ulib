@@ -11,5 +11,5 @@
 
 UHASH_IMPL(ulib_int, ulib_hash_int, ulib_eq)
 UHASH_IMPL(ulib_uint, ulib_hash_int, ulib_eq)
-UHASH_IMPL(ulib_ptr, ulib_hash_alloc_ptr, ulib_eq)
+UHASH_IMPL(ulib_ptr, ulib_hash_ptr, ulib_eq)
 UHASH_IMPL(UString, ustring_hash, ustring_equals)

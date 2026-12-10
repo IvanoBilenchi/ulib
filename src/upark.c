@@ -13,6 +13,7 @@
 #include "uattrs.h"
 #include "udeadline.h"
 #include "udebug.h"
+#include "uhash_func.h"
 #include "ulib_ret.h"
 #include "ulist.h"
 #include "unumber.h"
@@ -115,14 +116,7 @@ static ParkTaken bucket_take(ParkBucket *bucket, void const *addr, uint32_t max)
 }
 
 static inline ParkBucket *bucket_for_addr(void const *addr) {
-    uintptr_t const key = (uintptr_t)addr;
-#if UINTPTR_MAX > UINT32_MAX
-    uintptr_t const mixed = key * (uintptr_t)UINT64_C(0x9e3779b97f4a7c15);
-    return buckets + (unsigned)(mixed >> (64U - BUCKET_BITS));
-#else
-    uintptr_t const mixed = key * (uintptr_t)UINT32_C(0x9e3779b9);
-    return buckets + (unsigned)(mixed >> (32U - BUCKET_BITS));
-#endif
+    return buckets + ulib_hash_fib(ulib_hash_ptr(addr), BUCKET_BITS);
 }
 
 static inline void bucket_lock(ParkBucket *bucket) {

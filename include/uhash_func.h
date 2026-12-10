@@ -131,22 +131,6 @@ ulib_uint p_ulib_hash_int64(uint64_t key) {
 #endif
 
 /**
- * Hash function for pointers to allocated memory.
- *
- * This hash function accounts for the alignment of pointers to allocated memory returned by
- * e.g. @cfunc{malloc} and @cfunc{realloc} by dividing them by @val{ULIB_MALLOC_ALIGN}.
- * This is important because pointers to allocated memory are generally a multiple of some power
- * of two, due to alignment requirements, making them very bad choices as hashes for hash tables
- * whose size is a power of two (such as @func{UHash(T)}).
- *
- * @param key The pointer.
- * @return The hash value.
- *
- * @alias ulib_uint ulib_hash_alloc_ptr(T *key);
- */
-#define ulib_hash_alloc_ptr(key) ulib_hash_ptr(((uintptr_t)(key)) / ULIB_MALLOC_ALIGN)
-
-/**
  * Hash function for strings.
  *
  * @param key Pointer to a null-terminated string.
@@ -274,6 +258,32 @@ ulib_uint ulib_hash_combine(ulib_uint h1, ulib_uint h2) {
     h2 /= P_UHASH_COMBINE_DIV;
     h += h2;
     return h;
+}
+
+// ulib_hash_fib constants.
+#if defined ULIB_HUGE || UINTPTR_MAX > UINT32_MAX
+#define P_UHASH_FIB_MUL ((uint64_t)0x9e3779b97f4a7c15LLU)
+#define P_UHASH_FIB_BITS 64U
+#else
+#define P_UHASH_FIB_MUL ((uint32_t)0x9e3779b9U)
+#define P_UHASH_FIB_BITS 32U
+#endif
+
+/**
+ * Maps a hash to the range `[0, 2^bits)` via Fibonacci hashing.
+ *
+ * Unlike masking off its low bits, the result depends on every bit of the hash,
+ * which makes it suitable even for weak hashes, such as the identity of strided keys.
+ *
+ * @param hash Hash value.
+ * @param bits Number of bits of the result, greater than zero and not exceeding
+ *             the width of @type{ulib_uint}.
+ * @return Value in the range `[0, 2^bits)`.
+ */
+ULIB_CONST
+ULIB_INLINE
+ulib_uint ulib_hash_fib(ulib_uint hash, ulib_byte bits) {
+    return (ulib_uint)((hash * P_UHASH_FIB_MUL) >> (P_UHASH_FIB_BITS - bits));
 }
 
 /// @}

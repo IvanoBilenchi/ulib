@@ -7,6 +7,7 @@
 
 #include "khashl.h"
 #include "ulib.h"
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -15,6 +16,8 @@ KHASHL_SET_INIT(KH_LOCAL, kh_uint_t, kh_uint, uint32_t, kh_hash_uint32, ulib_eq)
 
 enum {
     SEED = 31,
+    STRIDE_DENSE = 1,
+    STRIDE_SPARSE = 64,
     COUNT_SMALL = 1000,
 #ifdef ULIB_TINY
     COUNT_LARGE = ULIB_UINT_MAX / 2,
@@ -112,8 +115,8 @@ static HashTable hash_table_khashl(void) {
 
 // Benchmarks
 
-static void bench_hash(HashTable *table, ulib_uint size) {
-    ulog_info("- Size: %" ULIB_UINT_FMT, size);
+static void bench_hash(HashTable *table, ulib_uint size, uint32_t stride) {
+    ulog_info("- Size: %" ULIB_UINT_FMT ", stride: %" PRIu32, size, stride);
 
     void *h = table->init();
     urand_set_seed(SEED);
@@ -121,7 +124,7 @@ static void bench_hash(HashTable *table, ulib_uint size) {
     ulib_uint count = 0;
     ulog_elapsed("insert") {
         for (ulib_uint i = 0; i < size; ++i) {
-            uint32_t key = (uint32_t)urand_range(0, size >> 1);
+            uint32_t key = (uint32_t)urand_range(0, size >> 1) * stride;
             if (table->insert(h, key)) count++;
         }
     }
@@ -130,7 +133,7 @@ static void bench_hash(HashTable *table, ulib_uint size) {
     count = 0;
     ulog_elapsed("get") {
         for (ulib_uint i = 0; i < size; ++i) {
-            uint32_t key = (uint32_t)urand_range(0, size >> 1);
+            uint32_t key = (uint32_t)urand_range(0, size >> 1) * stride;
             if (table->contains(h, key)) count++;
         }
     }
@@ -138,7 +141,7 @@ static void bench_hash(HashTable *table, ulib_uint size) {
 
     ulog_elapsed("remove") {
         for (ulib_uint i = 0; i < size; ++i) {
-            uint32_t key = (uint32_t)urand_range(0, size >> 1);
+            uint32_t key = (uint32_t)urand_range(0, size >> 1) * stride;
             if (table->remove(h, key)) count++;
         }
     }
@@ -159,8 +162,10 @@ int main(void) {
 
     for (unsigned i = 0; i < ulib_array_count(h); ++i) {
         ulog_info("=== %s ===", h[i].name);
-        bench_hash(&h[i], COUNT_SMALL);
-        bench_hash(&h[i], COUNT_LARGE);
+        bench_hash(&h[i], COUNT_SMALL, STRIDE_DENSE);
+        bench_hash(&h[i], COUNT_LARGE, STRIDE_DENSE);
+        bench_hash(&h[i], COUNT_SMALL, STRIDE_SPARSE);
+        bench_hash(&h[i], COUNT_LARGE, STRIDE_SPARSE);
     }
 
     return EXIT_SUCCESS;

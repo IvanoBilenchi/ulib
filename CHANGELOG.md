@@ -23,6 +23,7 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ulog_metrics` and `ulog_write_metrics`.
 - `utime_stamp` and `utime_stamp_from`.
 - `UTIME_NS_MAX`, `UTIME_NS_PER_{US,MS,S,MINUTE,HOUR,DAY}`.
+- `ulib_hash_fib`, mapping a hash to a power of two range via Fibonacci hashing.
 
 ### Changed
 - Reworked `ubit_*` and `ulib_uint_*` APIs to be generic.
@@ -39,11 +40,14 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `uistream_read_varint`, `uistream_read_svarint`, `ustring_to_int`, `ustring_to_uint` and
   `ustring_to_float` now return `ULIB_ERR_BOUNDS` if the value does not fit its type.
 - `ustring_starts_with` and `ustring_ends_with` now return true for an empty affix.
+- `UHash` maps hashes to buckets via Fibonacci hashing, so keys differing only in their high bits
+  (e.g. strided integers or aligned pointers) no longer collide. This changes iteration order.
 
 ### Removed
 - `ULIB_LITTLE_ENDIAN`, superseded by `ULIB_CPU_BYTE_ORDER`.
 - `ulog_ns`, superseded by `ulog_perf` and `ulog_perf_data_span`.
 - `ulib_float_prev` and `ulib_float_next` (use standard `<tgmath.h>` functions).
+- `ulib_hash_alloc_ptr` (use `ulib_hash_ptr`, as `UHash` no longer needs alignment stripped).
 
 ### Fixed
 - Integer conversions silently truncating out of range values.

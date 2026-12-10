@@ -533,7 +533,7 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         if (!h->_exp) return UHASH_INDEX_MISSING;                                                  \
                                                                                                    \
         ulib_uint const mask = uhash_size_##T(h) - 1;                                              \
-        ulib_uint i = (ulib_uint)hash_func(key) & mask;                                            \
+        ulib_uint i = ulib_hash_fib((ulib_uint)hash_func(key), h->_exp);                           \
         ulib_uint step = 0;                                                                        \
                                                                                                    \
         while (p_uhf_is_used_or_del(h->_flags, i)) {                                               \
@@ -556,6 +556,7 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
     }                                                                                              \
                                                                                                    \
     static ulib_ret p_uhash_rehash_##T(UHash_##T *h, ulib_byte new_exp) {                          \
+        ulib_analyzer_assert(new_exp);                                                             \
         size_t const new_flags_size = p_uhf_size_from_exp(new_exp);                                \
         uint32_t *new_flags = (uint32_t *)ulib_calloc_array(new_flags, new_flags_size);            \
         if (!new_flags) return ULIB_ERR_MEM;                                                       \
@@ -573,7 +574,7 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
             /* Kick-out process. It is bound to access uninitialized data. */                      \
             /* NOLINTBEGIN(clang-analyzer-core.uninitialized.Assign) */                            \
             while (true) {                                                                         \
-                ulib_uint i = (ulib_uint)hash_func(key) & mask;                                    \
+                ulib_uint i = ulib_hash_fib((ulib_uint)hash_func(key), new_exp);                   \
                 ulib_uint step = 0;                                                                \
                                                                                                    \
                 while (p_uhf_is_used_or_del(new_flags, i)) i = (i + (++step)) & mask;              \
@@ -631,9 +632,10 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
             return ret;                                                                            \
         }                                                                                          \
                                                                                                    \
+        ulib_analyzer_assert(h->_exp);                                                             \
         ret = ULIB_NO;                                                                             \
         ulib_uint const mask = uhash_size_##T(h) - 1;                                              \
-        ulib_uint i = (ulib_uint)hash_func(key) & mask;                                            \
+        ulib_uint i = ulib_hash_fib((ulib_uint)hash_func(key), h->_exp);                           \
         ulib_uint step = 0;                                                                        \
         ulib_uint last_del = UHASH_INDEX_MISSING;                                                  \
                                                                                                    \
@@ -993,7 +995,7 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
  * @param key The pointer.
  * @return The hash value.
  *
- * @deprecated Use @func{ulib_hash_ptr} or @func{ulib_hash_alloc_ptr} instead.
+ * @deprecated Use @func{ulib_hash_ptr} instead.
  * @alias ulib_uint uhash_ptr_hash(T *key);
  */
 #define uhash_ptr_hash(key) ULIB_DEPRECATED_MACRO ulib_hash_ptr(key)

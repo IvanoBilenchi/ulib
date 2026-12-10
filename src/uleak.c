@@ -30,7 +30,7 @@
 
 // NOLINTBEGIN(clang-analyzer-unix.Malloc)
 
-UHASH_INIT(AllocTable, uintptr_t, char *, ulib_hash_alloc_ptr, ulib_eq)
+UHASH_INIT(AllocTable, uintptr_t, char *, ulib_hash_ptr, ulib_eq)
 static UHash(AllocTable) *alloc_table = NULL;
 static ULock alloc_lock = ulib_zero_init;
 

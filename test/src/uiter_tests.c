@@ -7,6 +7,7 @@
 
 #include "uiter_tests.h"
 #include "ulib.h"
+#include <stdbool.h>
 #include <stddef.h>
 
 enum {
@@ -77,10 +78,13 @@ void uiter_test_hash(void) {
     for (unsigned i = 0; i < ITEM_COUNT; ++i) uhmap_set(ulib_uint, &h, (ulib_uint)i, NULL, NULL);
 
     UIter iter = uhash_iter(ulib_uint, &h);
+    bool seen[ITEM_COUNT] = { 0 };
     unsigned count = 0;
 
     uiter_foreach (ulib_uint, &iter, key) {
-        utest_assert_uint(*key, ==, count);
+        utest_assert_uint(*key, <, ITEM_COUNT);
+        utest_assert_false(seen[*key]);
+        seen[*key] = true;
         ++count;
     }
 
