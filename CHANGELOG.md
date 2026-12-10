@@ -62,6 +62,8 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Biased `uvec_shuffle` and `urand_shuffle`.
 - `ustring_compare` and `ulib_mem_chr_last` mishandling bytes above 0x7F.
 - `ulib_hash_int64` ignoring the upper 32 bits of the key.
+- `uhash_copy_as_set` leaving a former map's values behind, which overflowed once the table grew.
+- Copying an empty table resetting the destination's per-instance hash and equality functions.
 - `uistream_read_all` and `uostream_write_all` mishandling partial reads and writes.
 - Formatted writes to buffered output streams using the wrong stream context.
 - `utime_add` with `UTIME_MONTHS` rolling over the year incorrectly.

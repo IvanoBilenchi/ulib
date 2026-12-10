@@ -458,35 +458,26 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         return ULIB_ERR_MEM;                                                                       \
     }                                                                                              \
                                                                                                    \
-    ATTRS void uhash_deinit_##T(UHash_##T *h) {                                                    \
+    static void p_uhash_free_storage_##T(UHash_##T *h) {                                           \
         ulib_free((void *)h->_keys);                                                               \
         ulib_free((void *)h->_vals);                                                               \
         ulib_free(h->_flags);                                                                      \
+        h->_keys = NULL;                                                                           \
+        h->_vals = NULL;                                                                           \
+        h->_flags = NULL;                                                                          \
+        h->_exp = 0;                                                                               \
+        h->_count = 0;                                                                             \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS void uhash_deinit_##T(UHash_##T *h) {                                                    \
+        p_uhash_free_storage_##T(h);                                                               \
         UHash_##T zero = ulib_zero_init;                                                           \
         *h = zero;                                                                                 \
     }                                                                                              \
                                                                                                    \
-    ATTRS ulib_ret uhash_copy_##T(UHash_##T const *src, UHash_##T *dest) {                         \
-        ulib_ret ret = uhash_copy_as_set_##T(src, dest);                                           \
-                                                                                                   \
-        if (ret != ULIB_OK || !src->_is_map) return ret;                                           \
-                                                                                                   \
-        if (src->_exp) {                                                                           \
-            ulib_uint const size = uhash_size_##T(src);                                            \
-            uh_val *new_vals = (uh_val *)ulib_realloc_array(dest->_vals, size);                    \
-            if (!new_vals) return ULIB_ERR_MEM;                                                    \
-            p_uhash_copy_items(uh_val, new_vals, src->_vals, size);                                \
-            dest->_vals = new_vals;                                                                \
-        }                                                                                          \
-                                                                                                   \
-        dest->_is_map = 1;                                                                         \
-        return ULIB_OK;                                                                            \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS ulib_ret uhash_copy_as_set_##T(UHash_##T const *src, UHash_##T *dest) {                  \
+    static ulib_ret p_uhash_copy_keys_##T(UHash_##T const *src, UHash_##T *dest) {                 \
         if (!src->_exp) {                                                                          \
-            uhash_deinit(T, dest);                                                                 \
-            *dest = uhset(T);                                                                      \
+            p_uhash_free_storage_##T(dest);                                                        \
             return ULIB_OK;                                                                        \
         }                                                                                          \
                                                                                                    \
@@ -508,10 +499,45 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         p_uhash_copy_items(uint32_t, new_flags, src->_flags, n_flags);                             \
         p_uhash_copy_items(uh_key, new_keys, src->_keys, size);                                    \
         dest->_exp = src->_exp;                                                                    \
-        dest->_is_map = 0;                                                                         \
         dest->_count = src->_count;                                                                \
                                                                                                    \
         return ULIB_OK;                                                                            \
+    }                                                                                              \
+                                                                                                   \
+    static void p_uhash_drop_vals_##T(UHash_##T *h) {                                              \
+        ulib_free((void *)h->_vals);                                                               \
+        h->_vals = NULL;                                                                           \
+        h->_is_map = 0;                                                                            \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS ulib_ret uhash_copy_##T(UHash_##T const *src, UHash_##T *dest) {                         \
+        ulib_ret const ret = p_uhash_copy_keys_##T(src, dest);                                     \
+        if (ret != ULIB_OK) return ret;                                                            \
+                                                                                                   \
+        if (!src->_is_map) {                                                                       \
+            p_uhash_drop_vals_##T(dest);                                                           \
+            return ULIB_OK;                                                                        \
+        }                                                                                          \
+                                                                                                   \
+        if (src->_exp) {                                                                           \
+            ulib_uint const size = uhash_size_##T(src);                                            \
+            uh_val *new_vals = (uh_val *)ulib_realloc_array(dest->_vals, size);                    \
+            if (!new_vals) {                                                                       \
+                p_uhash_drop_vals_##T(dest);                                                       \
+                return ULIB_ERR_MEM;                                                               \
+            }                                                                                      \
+            p_uhash_copy_items(uh_val, new_vals, src->_vals, size);                                \
+            dest->_vals = new_vals;                                                                \
+        }                                                                                          \
+                                                                                                   \
+        dest->_is_map = 1;                                                                         \
+        return ULIB_OK;                                                                            \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS ulib_ret uhash_copy_as_set_##T(UHash_##T const *src, UHash_##T *dest) {                  \
+        ulib_ret const ret = p_uhash_copy_keys_##T(src, dest);                                     \
+        if (ret == ULIB_OK) p_uhash_drop_vals_##T(dest);                                           \
+        return ret;                                                                                \
     }                                                                                              \
                                                                                                    \
     ATTRS void uhash_clear_##T(UHash_##T *h) {                                                     \

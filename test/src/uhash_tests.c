@@ -119,6 +119,16 @@ void uhash_test_map(void) {
     utest_assert(uhset_equals(IntHash, &set, &map));
     uhash_deinit(IntHash, &set);
 
+    UHash(IntHash) former_map = uhmap(IntHash);
+    utest_assert_ok(uhmap_set(IntHash, &former_map, 0, 0, NULL));
+    utest_assert_ok(uhash_copy_as_set(IntHash, &map, &former_map));
+    utest_assert_false(uhash_is_map(IntHash, &former_map));
+    for (uint32_t i = MAX_VAL; i < 2 * MAX_VAL; ++i) {
+        utest_assert_ok(uhset_insert(IntHash, &former_map, i));
+    }
+    utest_assert_uint(uhash_count(IntHash, &former_map), ==, 2 * MAX_VAL);
+    uhash_deinit(IntHash, &former_map);
+
     uint32_t existing_val;
     utest_assert_ret(uhmap_set(IntHash, &map, 0, 1, &existing_val), ULIB_NO);
     utest_assert_uint(existing_val, ==, 0);
@@ -323,6 +333,12 @@ void uhash_test_per_instance(void) {
         utest_assert_uint(existing_key, ==, i);
         utest_assert_uint(existing_val, ==, i);
     }
+
+    UHash(IntHashPi) empty = uhset_pi(IntHashPi, int32_hash, int32_eq);
+    utest_assert_ok(uhash_copy_as_set(IntHashPi, &empty, &map));
+    utest_assert_ok(uhset_insert(IntHashPi, &map, 0));
+    utest_assert(uhash_contains(IntHashPi, &map, 0));
+    uhash_deinit(IntHashPi, &empty);
 
     uhash_deinit(IntHashPi, &map);
 }
