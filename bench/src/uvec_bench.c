@@ -120,6 +120,67 @@ static void bench_uvec_sort_large_repeated(void) {
     uvec_deinit(ulib_int, &v);
 }
 
+// McIlroy's "A Killer Adversary for Quicksort": element values are only decided as the sort
+// compares them, so that every pivot ends up as bad as possible.
+typedef ulib_uint AdvItem;
+
+static struct {
+    ulib_uint val[SORT_COUNT_LARGE];
+    ulib_uint solid;
+    AdvItem candidate;
+} adv;
+
+static void adv_reset(AdvItem *items, ulib_uint count) {
+    adv.solid = 0;
+    adv.candidate = 0;
+    for (AdvItem i = 0; i < count; ++i) {
+        adv.val[i] = SORT_COUNT_LARGE;
+        items[i] = i;
+    }
+}
+
+static int adv_compare(AdvItem a, AdvItem b) {
+    if (adv.val[a] == SORT_COUNT_LARGE && adv.val[b] == SORT_COUNT_LARGE) {
+        adv.val[a == adv.candidate ? a : b] = adv.solid++;
+    }
+    if (adv.val[a] == SORT_COUNT_LARGE) {
+        adv.candidate = a;
+    } else if (adv.val[b] == SORT_COUNT_LARGE) {
+        adv.candidate = b;
+    }
+    return (adv.val[a] > adv.val[b]) - (adv.val[a] < adv.val[b]);
+}
+
+static bool adv_lt(AdvItem a, AdvItem b) {
+    return adv_compare(a, b) < 0;
+}
+
+static int adv_qsort_compare(void const *a, void const *b) {
+    return adv_compare(*(AdvItem const *)a, *(AdvItem const *)b);
+}
+
+UVEC_INIT_COMPARABLE(AdvItem, ulib_eq, adv_lt)
+
+static void bench_uvec_sort_large_adversary(void) {
+    static AdvItem array[SORT_COUNT_LARGE];
+    ulib_uint const count = SORT_COUNT_LARGE;
+    UVec(AdvItem) v = uvec(AdvItem);
+
+    ulog_info("- Sort: quicksort adversary");
+    adv_reset(array, count);
+    ulog_elapsed("qsort") {
+        qsort(array, count, sizeof(*array), adv_qsort_compare);
+    }
+
+    adv_reset(array, count);
+    uvec_append_array(AdvItem, &v, array, count);
+    ulog_elapsed("uvec_sort") {
+        uvec_sort(AdvItem, &v);
+    }
+
+    uvec_deinit(AdvItem, &v);
+}
+
 static void bench_uvec_sorted_insertion(void) {
     UVec(ulib_int) v = uvec(ulib_int);
     uvec_reserve(ulib_int, &v, INSERT_COUNT_SMALL);
@@ -197,6 +258,7 @@ int main(void) {
     bench_uvec_sort_small();
     bench_uvec_sort_large();
     bench_uvec_sort_large_repeated();
+    bench_uvec_sort_large_adversary();
     bench_uvec_sorted_insertion();
     bench_uvec_heap_queue();
     return EXIT_SUCCESS;

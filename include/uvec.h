@@ -76,12 +76,12 @@ typedef enum uvec_ret {
  */
 
 /**
- * Quicksort stack size.
+ * Maximum number of quicksort partitions awaiting sorting.
  *
- * @note When the stack overflows, sorting falls back to insertion sort.
+ * @note When exceeded, sorting falls back to heapsort.
  */
 #ifndef UVEC_SORT_STACK_SIZE
-#define UVEC_SORT_STACK_SIZE (sizeof(ulib_uint) * CHAR_BIT * 2)
+#define UVEC_SORT_STACK_SIZE (sizeof(ulib_uint) * CHAR_BIT)
 #endif
 
 /**
@@ -830,27 +830,49 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         }                                                                                          \
     }                                                                                              \
                                                                                                    \
+    ULIB_INLINE void p_uvec_hsort_##T(T *a, ulib_uint len) {                                       \
+        p_uvec_max_heapq_make_##T(a, len);                                                         \
+        while (--len) {                                                                            \
+            ulib_swap(T, a[0], a[len]);                                                            \
+            p_uvec_max_heapq_down_##T(a, len, 0);                                                  \
+        }                                                                                          \
+    }                                                                                              \
+                                                                                                   \
     /* Sorting the smaller partition first bounds the stack depth by log2(len). */                 \
+    /* Heapsorting ranges that exhaust their depth budget bounds the time by O(len log(len)). */   \
     /* Ranges left unsorted are finished by the insertion sort that follows. */                    \
     ULIB_INLINE void p_uvec_qsort_##T(T *a, ulib_uint len) {                                       \
-        ulib_uint stack[UVEC_SORT_STACK_SIZE];                                                     \
+        struct {                                                                                   \
+            ulib_uint start;                                                                       \
+            ulib_uint len;                                                                         \
+            unsigned depth;                                                                        \
+        } stack[UVEC_SORT_STACK_SIZE];                                                             \
         size_t top = 0;                                                                            \
         ulib_uint start = 0;                                                                       \
+        unsigned depth = 2U * ulib_uint_log2(len);                                                 \
                                                                                                    \
         while (true) {                                                                             \
-            while (len > UVEC_SORT_INSERTION_THRESH && top + 2 <= UVEC_SORT_STACK_SIZE) {          \
+            while (len > UVEC_SORT_INSERTION_THRESH) {                                             \
+                if (depth == 0 || top == UVEC_SORT_STACK_SIZE) {                                   \
+                    p_uvec_hsort_##T(a + start, len);                                              \
+                    break;                                                                         \
+                }                                                                                  \
+                --depth;                                                                           \
                 ulib_uint const l_len = p_uvec_qsort_partition_##T(a + start, len);                \
                 ulib_uint const r_len = len - l_len;                                               \
                 bool const left_first = l_len < r_len;                                             \
-                stack[top++] = left_first ? (ulib_uint)(start + l_len) : start;                    \
-                stack[top++] = left_first ? r_len : l_len;                                         \
+                stack[top].start = left_first ? (ulib_uint)(start + l_len) : start;                \
+                stack[top].len = left_first ? r_len : l_len;                                       \
+                stack[top++].depth = depth;                                                        \
                 if (!left_first) start += l_len;                                                   \
                 len = left_first ? l_len : r_len;                                                  \
             }                                                                                      \
                                                                                                    \
             if (top == 0) return;                                                                  \
-            len = stack[--top];                                                                    \
-            start = stack[--top];                                                                  \
+            --top;                                                                                 \
+            start = stack[top].start;                                                              \
+            len = stack[top].len;                                                                  \
+            depth = stack[top].depth;                                                              \
         }                                                                                          \
     }                                                                                              \
                                                                                                    \
@@ -954,12 +976,14 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         heap[i] = e;                                                                               \
     }                                                                                              \
                                                                                                    \
-    ATTRS void uvec_##TYPE##_heapq_make_##T(UVec(T) *vec) {                                        \
-        ulib_uint count = uvec_count(T, vec);                                                      \
-        T *heap = uvec_data(T, vec);                                                               \
-        for (ulib_uint i = count >> 1; i--;) {                                                     \
-            p_uvec_##TYPE##_heapq_down_##T(heap, count, i);                                        \
+    ULIB_INLINE void p_uvec_##TYPE##_heapq_make_##T(T *heap, ulib_uint len) {                      \
+        for (ulib_uint i = len >> 1; i--;) {                                                       \
+            p_uvec_##TYPE##_heapq_down_##T(heap, len, i);                                          \
         }                                                                                          \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS void uvec_##TYPE##_heapq_make_##T(UVec(T) *vec) {                                        \
+        p_uvec_##TYPE##_heapq_make_##T(uvec_data(T, vec), uvec_count(T, vec));                     \
     }                                                                                              \
                                                                                                    \
     ATTRS ulib_ret uvec_##TYPE##_heapq_push_##T(UVec(T) *vec, T item) {                            \
@@ -1144,8 +1168,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
 #define UVEC_IMPL_COMPARABLE(T, equal_func, compare_func)                                          \
     P_UVEC_IMPL(T, ulib_unused)                                                                    \
     P_UVEC_IMPL_EQUATABLE(T, ulib_unused, equal_func)                                              \
-    P_UVEC_IMPL_COMPARABLE(T, ulib_unused, equal_func, compare_func)                               \
-    P_UVEC_IMPL_HEAPQ(T, ulib_unused, compare_func)
+    P_UVEC_IMPL_HEAPQ(T, ulib_unused, compare_func)                                                \
+    P_UVEC_IMPL_COMPARABLE(T, ulib_unused, equal_func, compare_func)
 
 /**
  * Implements a previously declared comparable vector type
@@ -1156,8 +1180,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
 #define UVEC_IMPL_IDENTIFIABLE(T)                                                                  \
     P_UVEC_IMPL(T, ulib_unused)                                                                    \
     P_UVEC_IMPL_IDENTIFIABLE(T, ulib_unused)                                                       \
-    P_UVEC_IMPL_COMPARABLE(T, ulib_unused, ulib_eq, ulib_lt)                                       \
-    P_UVEC_IMPL_HEAPQ(T, ulib_unused, ulib_lt)
+    P_UVEC_IMPL_HEAPQ(T, ulib_unused, ulib_lt)                                                     \
+    P_UVEC_IMPL_COMPARABLE(T, ulib_unused, ulib_eq, ulib_lt)
 
 /**
  * Defines a new static vector type.
@@ -1203,8 +1227,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     P_UVEC_DEF_INLINE_COMPARABLE(T, ulib_unused)                                                   \
     P_UVEC_IMPL(T, ULIB_INLINE ulib_unused)                                                        \
     P_UVEC_IMPL_EQUATABLE(T, ULIB_INLINE ulib_unused, equal_func)                                  \
-    P_UVEC_IMPL_COMPARABLE(T, ULIB_INLINE ulib_unused, equal_func, compare_func)                   \
-    P_UVEC_IMPL_HEAPQ(T, ULIB_INLINE ulib_unused, compare_func)
+    P_UVEC_IMPL_HEAPQ(T, ULIB_INLINE ulib_unused, compare_func)                                    \
+    P_UVEC_IMPL_COMPARABLE(T, ULIB_INLINE ulib_unused, equal_func, compare_func)
 
 /**
  * Defines a new static comparable vector type
@@ -1223,8 +1247,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     P_UVEC_DEF_INLINE_COMPARABLE(T, ulib_unused)                                                   \
     P_UVEC_IMPL(T, ULIB_INLINE ulib_unused)                                                        \
     P_UVEC_IMPL_IDENTIFIABLE(T, ULIB_INLINE ulib_unused)                                           \
-    P_UVEC_IMPL_COMPARABLE(T, ULIB_INLINE ulib_unused, ulib_eq, ulib_lt)                           \
-    P_UVEC_IMPL_HEAPQ(T, ULIB_INLINE ulib_unused, ulib_lt)
+    P_UVEC_IMPL_HEAPQ(T, ULIB_INLINE ulib_unused, ulib_lt)                                         \
+    P_UVEC_IMPL_COMPARABLE(T, ULIB_INLINE ulib_unused, ulib_eq, ulib_lt)
 
 /// @}
 
