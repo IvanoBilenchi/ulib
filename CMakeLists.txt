@@ -26,7 +26,7 @@ project(
     LANGUAGES C
 )
 
-# Directories
+# Variables
 
 set(ULIB_PROJECT_DIR "${CMAKE_CURRENT_LIST_DIR}")
 set(ULIB_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}")
@@ -38,6 +38,12 @@ set(ULIB_TEST_DIR "${ULIB_PROJECT_DIR}/test")
 set(ULIB_BENCH_DIR "${ULIB_PROJECT_DIR}/bench")
 set(ULIB_HEADERS_OUT_DIR "${ULIB_OUTPUT_DIR}/include")
 set(ULIB_UTILS_DIR "${ULIB_PROJECT_DIR}/utils")
+
+if(ZEPHYR_BASE OR CMAKE_SYSTEM_NAME STREQUAL "Generic")
+    set(ULIB_CONCURRENCY_DEFAULT OFF)
+else()
+    set(ULIB_CONCURRENCY_DEFAULT ON)
+endif()
 
 # CMake settings
 
@@ -54,7 +60,7 @@ option(ULIB_LTO "Enable link-time optimization, if available" ON)
 option(ULIB_OPTIMIZE_FOR_HOST "Enable host CPU optimizations (keep OFF for distribution)" OFF)
 option(ULIB_CLANG_TIDY "Enable clang-tidy, if available" OFF)
 option(ULIB_LEAKS "Enable debugging of memory leaks" OFF)
-option(ULIB_CONCURRENCY "Enable concurrency support" OFF)
+option(ULIB_CONCURRENCY "Enable concurrency support" ${ULIB_CONCURRENCY_DEFAULT})
 option(ULIB_LOCK_ADAPTIVE_SPIN "Enable adaptive spinning in locks" ${ULIB_CONCURRENCY})
 option(ULIB_LARGE_THREAD_ID "Use 64 bit thread identifiers" OFF)
 option(ULIB_PLATFORM_SYNC "Use platform synchronization primitives" OFF)
@@ -264,6 +270,13 @@ if(ZEPHYR_BASE)
         ulib SYSTEM PRIVATE
         $<TARGET_PROPERTY:zephyr_interface,INTERFACE_INCLUDE_DIRECTORIES>
     )
+endif()
+
+if(ULIB_CONCURRENCY)
+    find_package(Threads)
+    if(TARGET Threads::Threads)
+        target_link_libraries(ulib PRIVATE Threads::Threads)
+    endif()
 endif()
 
 if(WIN32)

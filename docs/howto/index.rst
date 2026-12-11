@@ -83,8 +83,9 @@ Zephyr's toolchain on its own:
     add_subdirectory("lib/ulib")
     target_link_libraries(app PRIVATE ulib)
 
-Concurrency is backed by Zephyr's own kernel objects, so it does not require the POSIX
-subsystem. Five things are worth knowing before enabling it:
+Concurrency is off by default on Zephyr, as on any bare-metal target, hence the explicit
+``ULIB_CONCURRENCY``. It is backed by Zephyr's own kernel objects, so it does not require the
+POSIX subsystem. Five things are worth knowing before enabling it:
 
 - **Thread-local storage must be enabled.** Thread identifiers and the random number
   generator rely on it, so set ``CONFIG_THREAD_LOCAL_STORAGE=y`` on any target whose
