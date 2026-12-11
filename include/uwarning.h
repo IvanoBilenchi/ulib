@@ -29,10 +29,10 @@
  * @param msg Warning message.
  */
 #if ULIB_CC_IS_GNU
-    #define ULIB_WARNING(msg) P_ULIB_PRAGMA(GCC warning #msg)
+    #define ULIB_WARNING(msg) ULIB_PRAGMA(GCC warning msg)
 #elif ULIB_CC_IS_MSVC
     #define ULIB_WARNING(msg)                                                                      \
-        __pragma(message(__FILE__ ":" ULIB_MACRO_STRINGIZE(__LINE__) ": warning: " #msg))
+        __pragma(message(__FILE__ ":" ULIB_MACRO_STRINGIZE(__LINE__) ": warning: " msg))
 #else
     #define ULIB_WARNING(msg)
 #endif
@@ -43,9 +43,9 @@
  * @param msg Error message.
  */
 #if ULIB_CC_IS_GNU
-    #define ULIB_ERROR(msg) P_ULIB_PRAGMA(GCC error #msg)
+    #define ULIB_ERROR(msg) ULIB_PRAGMA(GCC error msg)
 #else
-    #define ULIB_ERROR(msg) ulib_static_assert(0, #msg);
+    #define ULIB_ERROR(msg) ulib_static_assert(0, msg);
 #endif
 
 /**
@@ -81,18 +81,18 @@
 #ifndef ULIB_NO_DEPRECATED
 
 #define ULIB_DEPRECATED_MACRO                                                                      \
-    ULIB_WARNING(Deprecated. See the docstring for a possible replacement.)
+    ULIB_WARNING("Deprecated. See the docstring for a possible replacement.")
 
 #ifdef ULIB_DOCS
-    #define ULIB_DEPRECATED(msg) /** @deprecated msg */
+    #define ULIB_DEPRECATED(msg)
     #define ULIB_DEPRECATED_ENUM(old_val, new_val) \
         /** @deprecated Use @val{new_val} instead. */ old_val = new_val
 #elif ULIB_CC_IS_GNU
-    #define ULIB_DEPRECATED(msg) __attribute__((__deprecated__(#msg)))
+    #define ULIB_DEPRECATED(msg) __attribute__((__deprecated__(msg)))
     #define ULIB_DEPRECATED_ENUM(old_val, new_val)                                                 \
         old_val __attribute__((__deprecated__("Use " #new_val " instead."))) = new_val
 #elif ULIB_CC_IS_MSVC
-    #define ULIB_DEPRECATED(msg) __declspec(deprecated(#msg))
+    #define ULIB_DEPRECATED(msg) __declspec(deprecated(msg))
     #define ULIB_DEPRECATED_ENUM(old_val, new_val) old_val = new_val
 #else
     #define ULIB_DEPRECATED(msg)

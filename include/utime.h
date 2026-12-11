@@ -144,7 +144,7 @@ ULIB_API
 void utime_to_timezone(UTime *time, int tz_hour, unsigned tz_minute);
 
 /// @copydoc utime_to_utc
-ULIB_DEPRECATED(Use @func{utime_to_utc} instead.)
+ULIB_DEPRECATED("Use @func{utime_to_utc} instead.")
 ULIB_INLINE
 void utime_normalize_to_utc(UTime *time, int tz_hour, unsigned tz_minute) {
     utime_to_utc(time, tz_hour, tz_minute);

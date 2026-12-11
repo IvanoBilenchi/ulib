@@ -27,7 +27,7 @@
 ULIB_BEGIN_DECLS
 
 /// Return codes for IO streams.
-ULIB_DEPRECATED(Use @type{ulib_ret} instead.)
+ULIB_DEPRECATED("Use @type{ulib_ret} instead.")
 typedef enum ustream_ret {
 
     /// Success.
@@ -582,7 +582,7 @@ ULIB_API
 ulib_ret uostream_write_cstring(UOStream *stream, char const *buf, size_t *written);
 
 /// @copydoc uostream_write_cstring
-ULIB_DEPRECATED(Use @func{uostream_write_cstring} instead.)
+ULIB_DEPRECATED("Use @func{uostream_write_cstring} instead.")
 ULIB_INLINE
 ulib_ret uostream_write_buf(UOStream *stream, char const *buf, size_t *written) {
     return uostream_write_cstring(stream, buf, written);

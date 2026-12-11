@@ -127,7 +127,7 @@ ULIB_API
 UString ustrbuf_to_string(UStrBuf *buf);
 
 /// @copydoc ustrbuf_to_string
-ULIB_DEPRECATED(Use @func{ustrbuf_to_string} instead.)
+ULIB_DEPRECATED("Use @func{ustrbuf_to_string} instead.")
 ULIB_INLINE
 UString ustrbuf_to_ustring(UStrBuf *buf) {
     return ustrbuf_to_string(buf);

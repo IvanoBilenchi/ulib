@@ -89,7 +89,7 @@ ULIB_BEGIN_DECLS
 #define uhash_decl(T) typedef struct UHash(T) UHash(T)
 
 /// Return codes.
-ULIB_DEPRECATED(Use @type{ulib_ret} instead.)
+ULIB_DEPRECATED("Use @type{ulib_ret} instead.")
 typedef enum uhash_ret {
 
     /**

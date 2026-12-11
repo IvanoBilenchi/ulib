@@ -53,7 +53,7 @@ ULIB_BEGIN_DECLS
 #define uvec_decl(T) typedef struct UVec(T) UVec(T)
 
 /// Return codes.
-ULIB_DEPRECATED(Use @type{ulib_ret} instead.)
+ULIB_DEPRECATED("Use @type{ulib_ret} instead.")
 typedef enum uvec_ret {
 
     /**

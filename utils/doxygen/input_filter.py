@@ -2,9 +2,13 @@
 # Copyright (c) 2024 Ivano Bilenchi <https://ivanobilenchi.com>
 # SPDX-License-Identifier: ISC
 #
-# This program allows replacing whatever is being documented by some docstring
-# with something else. It is useful as a Doxygen input filter, as it allows documenting
-# function-like macros as functions with type information.
+# Doxygen input filter implementing uLib's documentation extensions.
+#
+# @alias
+# ------
+#
+# Replaces whatever is being documented by some docstring with something else.
+# It allows documenting function-like macros as functions with type information.
 #
 # As an example, the following docstring:
 #
@@ -27,7 +31,20 @@
 #  */
 # T max(T a, T b);
 #
+# ULIB_DEPRECATED
+# ---------------
+#
+# Turns deprecation messages into @deprecated docstrings, so that the message can be
+# a string literal for the compiler and still render without quotes. As an example:
+#
+# ULIB_DEPRECATED("Use @func{bar} instead.")
+#
+# Will be replaced by:
+#
+# /** @deprecated Use @func{bar} instead. */
+#
 
+import re
 import sys
 
 # Constants
@@ -38,6 +55,8 @@ DOC_BLOCK_START_PATTERN = "/**"
 DOC_BLOCK_END_PATTERN = "*/"
 DOC_BLOCK_CONT_PATTERN = "*"
 DOC_BLOCK_STRIP = f" \t{DOC_BLOCK_CONT_PATTERN}"
+DEPRECATED_PATTERN = re.compile(r'^(\s*)ULIB_DEPRECATED\("((?:[^"\\]|\\.)*)"\)\s*$')
+ESCAPE_PATTERN = re.compile(r"\\(.)")
 
 # Exit codes
 EXIT_OK = 0
@@ -50,6 +69,15 @@ ALIAS_CONTINUATION = 2
 LOOKING_FOR_INSERTION = 3
 FOUND_INSERTION = 4
 DISCARDING_UNTIL_DOCSTRING = 5
+
+
+def rewrite_deprecated(line: str) -> str:
+    match = DEPRECATED_PATTERN.match(line)
+    if not match:
+        return line
+    indent, msg = match.groups()
+    msg = ESCAPE_PATTERN.sub(r"\1", msg)
+    return f"{indent}/** @deprecated {msg} */\n"
 
 
 class InputFilter:
@@ -121,7 +149,6 @@ class InputFilter:
                 self.state = WRITING_UNTIL_DOC_BLOCK
             else:
                 self.state = LOOKING_FOR_ALIAS
-            self.state = LOOKING_FOR_ALIAS
         elif sline.startswith(DOC_SINGLE_LINE_PATTERN):
             self.state = WRITING_UNTIL_DOC_BLOCK
         else:
@@ -143,14 +170,14 @@ class InputFilter:
             return self._discard_until_docstring(line)
 
     def filter_line(self, line: str) -> None:
-        line = self._compute_state_transition(line)
+        line = self._compute_state_transition(rewrite_deprecated(line))
         if line:
             print(line, end="")
 
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: python alias.py <input_file>", file=sys.stderr)
+        print("Usage: python input_filter.py <input_file>", file=sys.stderr)
         return EXIT_ERR
 
     input_filter = InputFilter()

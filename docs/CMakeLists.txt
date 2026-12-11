@@ -44,7 +44,7 @@ set(DOXYGEN_ALIASES
     [[threadhazard{1}="@warning <sub></sub><sup></sup>\1"]]
 )
 set(DOXYGEN_VERBATIM_VARS DOXYGEN_ALIASES)
-set(DOXYGEN_INPUT_FILTER "${Python3_EXECUTABLE} ${ULIB_UTILS_DIR}/doxygen/alias.py")
+set(DOXYGEN_INPUT_FILTER "${Python3_EXECUTABLE} ${ULIB_UTILS_DIR}/doxygen/input_filter.py")
 
 # Documentation targets
 

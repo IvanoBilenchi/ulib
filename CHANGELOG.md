@@ -26,6 +26,8 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ulib_hash_fib`, mapping a hash to a power of two range via Fibonacci hashing.
 
 ### Changed
+- `ULIB_WARNING`, `ULIB_ERROR` and `ULIB_DEPRECATED` now take their message as a string literal.
+- Renamed the `utils/doxygen/alias.py` Doxygen input filter to `utils/doxygen/input_filter.py`.
 - Reworked `ubit_*` and `ulib_uint_*` APIs to be generic.
 - Renamed `utime_interval_*` to `utime_span_*`.
 - Renamed `uostream_write_time_interval` to `uostream_write_time_span`.
