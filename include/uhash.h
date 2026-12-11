@@ -21,10 +21,10 @@
 #include "udebug.h"
 #include "uhash_func.h" // IWYU pragma: export
 #include "uiter.h"      // IWYU pragma: keep, needed for UIter
-#include "ulib_ret_t.h"
+#include "ulib_ret_t.h" // IWYU pragma: keep, needed for ulib_ret
 #include "unumber.h"
 #include "uutils.h"
-#include "uwarning.h"
+#include "uwarning.h" // IWYU pragma: keep, needed for ulib_unused
 #include <limits.h>
 #include <string.h>
 
@@ -87,27 +87,6 @@ ULIB_BEGIN_DECLS
  * @param T @ctype{symbol} Hash table type.
  */
 #define uhash_decl(T) typedef struct UHash(T) UHash(T)
-
-/// Return codes.
-ULIB_DEPRECATED("Use @type{ulib_ret} instead.")
-typedef enum uhash_ret {
-
-    /**
-     * The operation failed.
-     * As of right now, it can only happen if memory cannot be allocated.
-     */
-    ULIB_DEPRECATED_ENUM(UHASH_ERR, ULIB_ERR_MEM),
-
-    /// The operation succeeded.
-    ULIB_DEPRECATED_ENUM(UHASH_OK, ULIB_OK),
-
-    /// The key is already present.
-    ULIB_DEPRECATED_ENUM(UHASH_PRESENT, ULIB_NO),
-
-    /// The key has been inserted (it was absent).
-    ULIB_DEPRECATED_ENUM(UHASH_INSERTED, ULIB_OK),
-
-} uhash_ret;
 
 /**
  * @defgroup UHash_constants UHash constants
@@ -943,97 +922,6 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
  */
 
 /**
- * Identity function.
- *
- * @param a LHS of the identity.
- * @param b RHS of the identity.
- * @return a == b
- *
- * @deprecated Use @func{ulib_eq} instead.
- * @alias bool uhash_identical(T a, T b);
- */
-#define uhash_identical(a, b) ULIB_DEPRECATED_MACRO ulib_eq(a, b)
-
-/**
- * Equality function for strings.
- *
- * @param a LHS of the equality relation (null-terminated string).
- * @param b RHS of the equality relation (null-terminated string).
- * @return True if a is equal to b, false otherwise.
- *
- * @deprecated Use @func{ulib_str_equals} instead.
- * @alias bool uhash_str_equals(char const *a, char const *b);
- */
-#define uhash_str_equals(a, b) ULIB_DEPRECATED_MACRO ulib_str_equals(a, b)
-
-/**
- * Hash function for 8 bit integers.
- *
- * @param key The integer.
- * @return The hash value.
- *
- * @deprecated Use @func{ulib_hash_int8} instead.
- * @alias ulib_uint uhash_int8_hash(uint8_t key);
- */
-#define uhash_int8_hash(key) ULIB_DEPRECATED_MACRO ulib_hash_int8(key)
-
-/**
- * Hash function for 16 bit integers.
- *
- * @param key The integer.
- * @return The hash value.
- *
- * @deprecated Use @func{ulib_hash_int16} instead.
- * @alias ulib_uint uhash_int16_hash(uint16_t key);
- */
-#define uhash_int16_hash(key) ULIB_DEPRECATED_MACRO ulib_hash_int16(key)
-
-/**
- * Hash function for 32 bit integers.
- *
- * @param key The integer.
- * @return The hash value.
- *
- * @deprecated Use @func{ulib_hash_int32} instead.
- * @alias ulib_uint uhash_int32_hash(uint32_t key);
- */
-#define uhash_int32_hash(key) ULIB_DEPRECATED_MACRO ulib_hash_int32(key)
-
-/**
- * Hash function for 64 bit integers.
- *
- * @param key The integer.
- * @return The hash value.
- *
- * @deprecated Use @func{ulib_hash_int64} instead.
- * @alias ulib_uint uhash_int64_hash(uint64_t key);
- */
-#define uhash_int64_hash(key) ULIB_DEPRECATED_MACRO ulib_hash_int64(key)
-
-/**
- * Hash function for pointers.
- *
- * @param key The pointer.
- * @return The hash value.
- *
- * @deprecated Use @func{ulib_hash_ptr} instead.
- * @alias ulib_uint uhash_ptr_hash(T *key);
- */
-#define uhash_ptr_hash(key) ULIB_DEPRECATED_MACRO ulib_hash_ptr(key)
-
-/**
- * Combines two hashes.
- *
- * @param hash_1 First hash.
- * @param hash_2 Second hash.
- * @return The hash value.
- *
- * @deprecated Use @func{ulib_hash_combine} instead.
- * @alias ulib_uint uhash_combine_hash(ulib_uint hash_1, ulib_uint hash_2);
- */
-#define uhash_combine_hash(hash_1, hash_2) ULIB_DEPRECATED_MACRO ulib_hash_combine(hash_1, hash_2)
-
-/**
  * Populates a hash table with the specified keys and values.
  *
  * @param T Hash table type.
@@ -1232,20 +1120,6 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
  * @alias void uhash_set_key(symbol T, UHash(T) *h, ulib_uint i, UHashKey(T) k);
  */
 #define uhash_set_key(T, h, i, k) ULIB_MACRO_CONCAT(uhash_set_key_, T)(h, i, k)
-
-/**
- * Retrieves the value at the specified index.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param i Index of the bucket whose value should be retrieved.
- * @return Value.
- *
- * @note Undefined behavior if used on hash sets.
- * @deprecated Use @func{uhmap_val} instead.
- * @alias UHashVal(T) uhash_value(symbol T, UHash(T) const *h, ulib_uint i);
- */
-#define uhash_value(T, h, i) ULIB_DEPRECATED_MACRO ULIB_MACRO_CONCAT(uhmap_val_, T)(h, i)
 
 /**
  * Returns the maximum number of elements that can be held by the hash table.
@@ -1540,20 +1414,6 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
 #define uhset_insert_get_existing(T, h, k, e) ULIB_MACRO_CONCAT(uhset_insert_, T)(h, k, e)
 
 /**
- * Populates the set with elements from an array.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param a Array of elements.
- * @param n Size of the array.
- * @return Return code.
- *
- * @deprecated Use @func{uhash_populate} instead.
- * @alias ulib_ret uhset_insert_all(symbol T, UHash(T) *h, UHashKey(T) *a, ulib_uint n);
- */
-#define uhset_insert_all(T, h, a, n) ULIB_DEPRECATED_MACRO uhash_populate(T, h, a, NULL, n)
-
-/**
  * Replaces an element in the set, only if it exists.
  *
  * @param T Hash table type.
@@ -1641,21 +1501,6 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
  * @alias ulib_ret uhset_diff(symbol T, UHash(T) *h1, UHash(T) const *h2, UHash(T) *inter);
  */
 #define uhset_diff(T, h1, h2, inter) ULIB_MACRO_CONCAT(uhset_diff_, T)(h1, h2, inter)
-
-/**
- * Splits `h1` into two sets: one containing the elements that are in `h1` but not in `h2`
- * (`h1 - h2`), and one containing the elements that are in both `h1` and `h2` (`h1 && h2`).
- *
- * @param T Hash table type.
- * @param h1 Set to mutate, will contain `h1 - h2`.
- * @param h12 Set that will contain `h1 && h2`.
- * @param h2 Other set.
- * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
- *
- * @deprecated Use @func{uhset_diff} or @func{uhset_intersect} instead.
- * @alias ulib_ret uhset_diff_intersect(symbol T, UHash(T) *h1, UHash(T) *h12, UHash(T) const *h2);
- */
-#define uhset_diff_intersect(T, h1, h12, h2) ULIB_DEPRECATED_MACRO uhset_diff(T, h1, h2, h12)
 
 /**
  * Checks whether the set is equal to another set.

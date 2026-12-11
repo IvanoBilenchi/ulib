@@ -53,6 +53,7 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ulog_ns`, superseded by `ulog_perf` and `ulog_perf_data_span`.
 - `ulib_float_prev` and `ulib_float_next` (use standard `<tgmath.h>` functions).
 - `ulib_hash_alloc_ptr` (use `ulib_hash_ptr`, as `UHash` no longer needs alignment stripped).
+- All deprecated APIs.
 
 ### Fixed
 - Integer conversions silently truncating out of range values.

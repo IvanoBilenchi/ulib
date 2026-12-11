@@ -21,35 +21,9 @@
 #include "utime.h"
 #include "uutils.h"
 #include "uversion_t.h"
-#include "uwarning.h"
 #include <stdio.h>
 
 ULIB_BEGIN_DECLS
-
-/// Return codes for IO streams.
-ULIB_DEPRECATED("Use @type{ulib_ret} instead.")
-typedef enum ustream_ret {
-
-    /// Success.
-    ULIB_DEPRECATED_ENUM(USTREAM_OK, ULIB_OK),
-
-    /// Buffer bounds exceeded, usually when writing to a stream backed by a fixed memory buffer.
-    ULIB_DEPRECATED_ENUM(USTREAM_ERR_BOUNDS, ULIB_ERR_BOUNDS),
-
-    /// Memory error, usually caused by failed allocations.
-    ULIB_DEPRECATED_ENUM(USTREAM_ERR_MEM, ULIB_ERR_MEM),
-
-    /**
-     * Input/output error, usually returned when a file or stream operation fails.
-     *
-     * @note When this happens, @cval{errno} is sometimes set to a more meaningful value.
-     */
-    ULIB_DEPRECATED_ENUM(USTREAM_ERR_IO, ULIB_ERR_IO),
-
-    /// Generic error.
-    ULIB_DEPRECATED_ENUM(USTREAM_ERR, ULIB_ERR),
-
-} ustream_ret;
 
 /// Models an input stream.
 typedef struct UIStream {
@@ -580,13 +554,6 @@ ulib_ret uostream_writef_list(UOStream *stream, size_t *written, char const *for
  */
 ULIB_API
 ulib_ret uostream_write_cstring(UOStream *stream, char const *buf, size_t *written);
-
-/// @copydoc uostream_write_cstring
-ULIB_DEPRECATED("Use @func{uostream_write_cstring} instead.")
-ULIB_INLINE
-ulib_ret uostream_write_buf(UOStream *stream, char const *buf, size_t *written) {
-    return uostream_write_cstring(stream, buf, written);
-}
 
 /**
  * Writes a string into the stream.

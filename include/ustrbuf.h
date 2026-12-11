@@ -17,7 +17,6 @@
 #include "unumber.h"
 #include "ustring.h"
 #include "uvec_builtin.h"
-#include "uwarning.h"
 #include <string.h>
 
 ULIB_BEGIN_DECLS
@@ -125,13 +124,6 @@ ulib_ret ustrbuf_append_format_list(UStrBuf *buf, char const *format, va_list ar
  */
 ULIB_API
 UString ustrbuf_to_string(UStrBuf *buf);
-
-/// @copydoc ustrbuf_to_string
-ULIB_DEPRECATED("Use @func{ustrbuf_to_string} instead.")
-ULIB_INLINE
-UString ustrbuf_to_ustring(UStrBuf *buf) {
-    return ustrbuf_to_string(buf);
-}
 
 /**
  * Appends the specified string to the string buffer.

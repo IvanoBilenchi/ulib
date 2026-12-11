@@ -17,7 +17,6 @@
 #include "unumber.h"
 #include "uplatform.h"
 #include "ustring_raw.h"
-#include "uwarning.h"
 #include <limits.h>
 #include <string.h>
 
@@ -278,27 +277,6 @@ UString ustring_copy_cstring(char const *string) {
  */
 ULIB_INLINE
 UString ustring_wrap_cstring(char const *string) {
-    return ustring_wrap(string, strlen(string));
-}
-
-/// @copydoc ustring_assign_cstring
-ULIB_DEPRECATED("Use @func{ustring_assign_cstring} instead.")
-ULIB_INLINE
-UString ustring_assign_buf(char const *string) {
-    return ustring_assign(string, strlen(string));
-}
-
-/// @copydoc ustring_copy_cstring
-ULIB_DEPRECATED("Use @func{ustring_copy_cstring} instead.")
-ULIB_INLINE
-UString ustring_copy_buf(char const *string) {
-    return ustring_copy(string, strlen(string));
-}
-
-/// @copydoc ustring_wrap_cstring
-ULIB_DEPRECATED("Use @func{ustring_wrap_cstring} instead.")
-ULIB_INLINE
-UString ustring_wrap_buf(char const *string) {
     return ustring_wrap(string, strlen(string));
 }
 

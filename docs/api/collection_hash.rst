@@ -18,7 +18,6 @@ Types
 .. doxygendefine:: UHashVal
 
 .. doxygendefine:: uhash_decl
-.. doxygenenum:: uhash_ret
 
 Builtin types
 =============

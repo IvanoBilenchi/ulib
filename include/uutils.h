@@ -52,13 +52,6 @@
 // clang-format on
 
 /**
- * C and C++ compatible struct initializer.
- *
- * @deprecated Use @val{ulib_zero_init} instead.
- */
-#define ulib_struct_init ULIB_DEPRECATED_MACRO ulib_zero_init
-
-/**
  * Concatenates the `a` and `b` tokens, allowing `a` and `b` to be macro-expanded.
  *
  * @param a @ctype{token} First token.

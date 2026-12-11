@@ -10,7 +10,6 @@ Types
 .. doxygendefine:: UVec
 
 .. doxygendefine:: uvec_decl
-.. doxygenenum:: uvec_ret
 
 Builtin types
 =============

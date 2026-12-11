@@ -15,8 +15,3 @@ Output stream
 .. doxygenstruct:: UOStream
 .. doxygengroup:: UOStream
    :content-only:
-
-Return codes
-============
-
-.. doxygenenum:: ustream_ret

@@ -537,18 +537,6 @@ P_ULIB_INT_DEF(long long, unsigned long long, ullong, llong)
 #define ulib_eq(a, b) ((a) == (b))
 
 /**
- * Checks if two numbers are equal.
- *
- * @param a First number.
- * @param b Second number.
- * @return a == b.
- *
- * @deprecated Use @func{ulib_eq} instead.
- * @alias bool ulib_equals(T a, T b);
- */
-#define ulib_equals(a, b) ULIB_DEPRECATED_MACRO ulib_eq(a, b)
-
-/**
  * Checks if two numbers are different.
  *
  * @param a First number.
