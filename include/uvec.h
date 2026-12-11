@@ -930,16 +930,17 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
 #define P_UVEC_IMPL_HEAPQ_TYPE(T, ATTRS, TYPE, compare_func)                                       \
                                                                                                    \
     ULIB_INLINE void p_uvec_##TYPE##_heapq_down_##T(T *heap, ulib_uint len, ulib_uint i) {         \
+        T e = heap[i];                                                                             \
         while (true) {                                                                             \
             ulib_uint l = (ulib_uint)((i << 1U) + 1);                                              \
             if (l >= len) break;                                                                   \
             ulib_uint r = l + 1;                                                                   \
-            ulib_uint swap = compare_func(heap[l], heap[i]) ? l : i;                               \
-            if (r < len && compare_func(heap[r], heap[swap])) swap = r;                            \
-            if (swap == i) break;                                                                  \
-            ulib_swap(T, heap[i], heap[swap]);                                                     \
-            i = swap;                                                                              \
+            ulib_uint child = r < len && !compare_func(heap[l], heap[r]) ? r : l;                  \
+            if (!compare_func(heap[child], e)) break;                                              \
+            heap[i] = heap[child];                                                                 \
+            i = child;                                                                             \
         }                                                                                          \
+        heap[i] = e;                                                                               \
     }                                                                                              \
                                                                                                    \
     ULIB_INLINE void p_uvec_##TYPE##_heapq_up_##T(T *heap, ulib_uint i) {                          \
