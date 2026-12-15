@@ -27,77 +27,34 @@ ULIB_BEGIN_DECLS
 
 #if ULIB_CONCURRENCY
     #include "uatomic.h"
+    #include "uthread.h"
+    #include <stdint.h>
+
+    #if P_UATOMIC_SHORT_IS_LOCK_FREE
+        typedef uint16_t p_urwlock_word;
+    #else
+        typedef uint32_t p_urwlock_word;
+    #endif
+
+    struct ULock {
+        UAtomic(p_uatomic_byte) _state;
+    };
 
     struct USLock {
         UAtomic(p_uatomic_byte) _flag;
     };
 
-    #ifndef ULIB_PLATFORM_SYNC
-        #include "uthread.h"
-        #include <stdint.h>
+    struct URLock {
+        struct ULock _lock;
+        uint16_t _count;
+        UAtomic(UThreadId) _owner;
+    };
 
-        #if P_UATOMIC_SHORT_IS_LOCK_FREE
-            typedef uint16_t p_urwlock_word;
-        #else
-            typedef uint32_t p_urwlock_word;
-        #endif
-
-        struct ULock {
-            UAtomic(p_uatomic_byte) _state;
-        };
-
-        struct URLock {
-            struct ULock _lock;
-            uint16_t _count;
-            UAtomic(UThreadId) _owner;
-        };
-
-        struct URWLock {
-            UAtomic(p_urwlock_word) _state;
-            UAtomic(p_uatomic_byte) _rspin;
-            UAtomic(p_uatomic_byte) _wspin;
-        };
-    #elif ULIB_OS_IS_ZEPHYR
-        #include <zephyr/kernel.h> // IWYU pragma: keep, for k_mutex
-        struct ULock {
-            struct k_mutex _h;
-        };
-        struct URLock {
-            struct k_mutex _h;
-        };
-        struct URWLock {
-            struct k_mutex _h;
-        };
-    #elif ULIB_OS_HAS_PTHREADS
-        #include <pthread.h> // IWYU pragma: keep
-        #if ULIB_OS_IS_APPLE
-            #include <os/lock.h>
-            struct ULock {
-                os_unfair_lock _h;
-            };
-        #else
-            struct ULock {
-                pthread_mutex_t _h;
-            };
-        #endif
-        struct URLock {
-            pthread_mutex_t _h;
-        };
-        struct URWLock {
-            pthread_rwlock_t _h;
-        };
-    #elif ULIB_OS_IS_WIN
-        #include <windows.h>
-        struct ULock {
-            SRWLOCK _h;
-        };
-        struct URLock {
-            CRITICAL_SECTION _h;
-        };
-        struct URWLock {
-            SRWLOCK _h;
-        };
-    #endif
+    struct URWLock {
+        UAtomic(p_urwlock_word) _state;
+        UAtomic(p_uatomic_byte) _rspin;
+        UAtomic(p_uatomic_byte) _wspin;
+    };
 #else // ULIB_CONCURRENCY
     #include <stdint.h>
     struct ULock {

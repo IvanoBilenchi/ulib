@@ -63,6 +63,8 @@ typedef enum LockKind {
     LOCK_URWLOCK_MIXED,
 } LockKind;
 
+#ifndef ULIB_BENCH_PLATFORM_LOCKS
+
 typedef union AnyLock {
     ULock mtx;
     URLock rmtx;
@@ -70,6 +72,38 @@ typedef union AnyLock {
     URWLock rw;
     URWRLock rwr;
 } AnyLock;
+
+#else
+
+// The platform's locks, as a baseline for uLib's. Spin locks have no platform counterpart.
+
+#if ULIB_OS_IS_WIN
+#include <windows.h>
+typedef SRWLOCK PMutex;
+typedef CRITICAL_SECTION PRMutex;
+typedef SRWLOCK PRWLock;
+#elif ULIB_OS_HAS_PTHREADS
+#include <pthread.h>
+#if ULIB_OS_IS_APPLE
+#include <os/lock.h>
+typedef os_unfair_lock PMutex;
+#else
+typedef pthread_mutex_t PMutex;
+#endif
+typedef pthread_mutex_t PRMutex;
+typedef pthread_rwlock_t PRWLock;
+#else
+#error "Platform locks are not available on this platform"
+#endif
+
+typedef union AnyLock {
+    PMutex mtx;
+    PRMutex rmtx;
+    USLock spin;
+    PRWLock rw;
+} AnyLock;
+
+#endif
 
 typedef struct LockSlot {
     ULIB_CACHE_ALIGNED AnyLock lock;
@@ -121,11 +155,157 @@ static inline void lw_unlock(LockWrapper const *wrapper, unsigned long idx) {
     LOCK_FUNCS(id)
 // clang-format on
 
+ALL_FUNCS(spin)
+
+#ifndef ULIB_BENCH_PLATFORM_LOCKS
+
 ALL_FUNCS(mtx)
 ALL_FUNCS(rmtx)
-ALL_FUNCS(spin)
 ALL_FUNCS(rw)
 LOCK_FUNCS(rwr)
+
+#elif ULIB_OS_IS_WIN
+
+static ulib_ret mtx_do_init(AnyLock *lock) {
+    InitializeSRWLock(&lock->mtx);
+    return ULIB_OK;
+}
+
+static void mtx_do_deinit(ulib_unused AnyLock *lock) {}
+
+static void mtx_do_lock(AnyLock *lock) {
+    AcquireSRWLockExclusive(&lock->mtx);
+}
+
+static void mtx_do_unlock(AnyLock *lock) {
+    ReleaseSRWLockExclusive(&lock->mtx);
+}
+
+static ulib_ret rmtx_do_init(AnyLock *lock) {
+    InitializeCriticalSection(&lock->rmtx);
+    return ULIB_OK;
+}
+
+static void rmtx_do_deinit(AnyLock *lock) {
+    DeleteCriticalSection(&lock->rmtx);
+}
+
+static void rmtx_do_lock(AnyLock *lock) {
+    EnterCriticalSection(&lock->rmtx);
+}
+
+static void rmtx_do_unlock(AnyLock *lock) {
+    LeaveCriticalSection(&lock->rmtx);
+}
+
+static ulib_ret rw_do_init(AnyLock *lock) {
+    InitializeSRWLock(&lock->rw);
+    return ULIB_OK;
+}
+
+static void rw_do_deinit(ulib_unused AnyLock *lock) {}
+
+static void rw_do_lock(AnyLock *lock) {
+    AcquireSRWLockExclusive(&lock->rw);
+}
+
+static void rw_do_unlock(AnyLock *lock) {
+    ReleaseSRWLockExclusive(&lock->rw);
+}
+
+static void rwr_do_lock(AnyLock *lock) {
+    AcquireSRWLockShared(&lock->rw);
+}
+
+static void rwr_do_unlock(AnyLock *lock) {
+    ReleaseSRWLockShared(&lock->rw);
+}
+
+#else
+
+#if ULIB_OS_IS_APPLE
+
+static ulib_ret mtx_do_init(AnyLock *lock) {
+    lock->mtx = OS_UNFAIR_LOCK_INIT;
+    return ULIB_OK;
+}
+
+static void mtx_do_deinit(ulib_unused AnyLock *lock) {}
+
+static void mtx_do_lock(AnyLock *lock) {
+    os_unfair_lock_lock(&lock->mtx);
+}
+
+static void mtx_do_unlock(AnyLock *lock) {
+    os_unfair_lock_unlock(&lock->mtx);
+}
+
+#else
+
+static ulib_ret mtx_do_init(AnyLock *lock) {
+    return pthread_mutex_init(&lock->mtx, NULL) ? ULIB_ERR : ULIB_OK;
+}
+
+static void mtx_do_deinit(AnyLock *lock) {
+    pthread_mutex_destroy(&lock->mtx);
+}
+
+static void mtx_do_lock(AnyLock *lock) {
+    pthread_mutex_lock(&lock->mtx);
+}
+
+static void mtx_do_unlock(AnyLock *lock) {
+    pthread_mutex_unlock(&lock->mtx);
+}
+
+#endif
+
+static ulib_ret rmtx_do_init(AnyLock *lock) {
+    pthread_mutexattr_t attr;
+    if (pthread_mutexattr_init(&attr)) return ULIB_ERR;
+    bool const ok = !pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE) &&
+                    !pthread_mutex_init(&lock->rmtx, &attr);
+    pthread_mutexattr_destroy(&attr);
+    return ok ? ULIB_OK : ULIB_ERR;
+}
+
+static void rmtx_do_deinit(AnyLock *lock) {
+    pthread_mutex_destroy(&lock->rmtx);
+}
+
+static void rmtx_do_lock(AnyLock *lock) {
+    pthread_mutex_lock(&lock->rmtx);
+}
+
+static void rmtx_do_unlock(AnyLock *lock) {
+    pthread_mutex_unlock(&lock->rmtx);
+}
+
+static ulib_ret rw_do_init(AnyLock *lock) {
+    return pthread_rwlock_init(&lock->rw, NULL) ? ULIB_ERR : ULIB_OK;
+}
+
+static void rw_do_deinit(AnyLock *lock) {
+    pthread_rwlock_destroy(&lock->rw);
+}
+
+static void rw_do_lock(AnyLock *lock) {
+    pthread_rwlock_wrlock(&lock->rw);
+}
+
+static void rw_do_unlock(AnyLock *lock) {
+    pthread_rwlock_unlock(&lock->rw);
+}
+
+static void rwr_do_lock(AnyLock *lock) {
+    pthread_rwlock_rdlock(&lock->rw);
+}
+
+static void rwr_do_unlock(AnyLock *lock) {
+    pthread_rwlock_unlock(&lock->rw);
+}
+
+#endif
 
 static LockWrapper const lw_all[] = {
     [LOCK_ULOCK] = {

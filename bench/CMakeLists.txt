@@ -23,6 +23,11 @@ ulib_add_bench(uvec)
 ulib_add_bench(uiter)
 ulib_add_bench(ulock)
 
+option(ULIB_BENCH_PLATFORM_LOCKS "Benchmark the platform's locks in place of uLib's" OFF)
+if(ULIB_BENCH_PLATFORM_LOCKS)
+    target_compile_definitions(ulib-bench-ulock PRIVATE ULIB_BENCH_PLATFORM_LOCKS)
+endif()
+
 # Tests
 
 function(ulib_add_bench_test NAME TARGET)

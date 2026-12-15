@@ -68,8 +68,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu, macos, windows]
-        variant: [normal, tiny, huge, concurrency, platform-sync, pthread-park, strict-iso,
-                  shared-tsan, cpp]
+        variant: [normal, tiny, huge, concurrency, pthread-park, strict-iso, shared-tsan, cpp]
         exclude:
           - os: windows
             variant: pthread-park
@@ -79,7 +78,6 @@ jobs:
           - lib_type: STATIC
             types: NORMAL
             concurrency: OFF
-            platform_sync: OFF
             native_futex: ON
             sanitizers: address;undefined
             cpp: OFF
@@ -90,9 +88,6 @@ jobs:
             types: HUGE
           - variant: concurrency
             concurrency: ON
-          - variant: platform-sync
-            concurrency: ON
-            platform_sync: ON
           - variant: pthread-park
             concurrency: ON
             native_futex: OFF
@@ -117,7 +112,6 @@ jobs:
           -DULIB_LIBRARY_TYPE=${{matrix.lib_type}}
           -DULIB_TYPES=${{matrix.types}}
           -DULIB_CONCURRENCY=${{matrix.concurrency}}
-          -DULIB_PLATFORM_SYNC=${{matrix.platform_sync}}
           -DULIB_NATIVE_FUTEX=${{matrix.native_futex}}
           -DULIB_SANITIZERS="${{matrix.sanitizers}}"
           -DULIB_CPP_TESTS=${{matrix.cpp}}

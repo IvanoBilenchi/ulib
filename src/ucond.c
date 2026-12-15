@@ -35,8 +35,6 @@ void ucond_signal(UCond *cond) {
         upark_wake_all(cond);                                                                      \
     }
 
-#ifndef ULIB_PLATFORM_SYNC
-
 #include "ulock_p.h" // IWYU pragma: keep, for p_*_mark_parked and p_*_park_addr
 
 #define UCOND_BROADCAST_IMPL(T)                                                                    \
@@ -47,12 +45,6 @@ void ucond_signal(UCond *cond) {
     void p_ucond_broadcast_##T(UCond *cond, T *lock) {                                             \
         upark_requeue(cond, p_##T##_park_addr(lock), cond_requeue_##T, lock);                      \
     }
-
-#else // ULIB_PLATFORM_SYNC
-
-#define UCOND_BROADCAST_IMPL UCOND_BROADCAST_WAKE_IMPL
-
-#endif // ULIB_PLATFORM_SYNC
 
 UCOND_BROADCAST_IMPL(ULock)
 UCOND_BROADCAST_IMPL(URLock)

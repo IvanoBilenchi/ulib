@@ -10,7 +10,7 @@
 
 #include "uplatform.h"
 
-#if ULIB_CONCURRENCY && !defined(ULIB_PLATFORM_SYNC)
+#if ULIB_CONCURRENCY
 
 #include "uattrs.h"
 #include "ulock.h"
@@ -36,6 +36,6 @@ P_ULOCK_DECL_PARK(URWRLock)
 
 ULIB_END_DECLS
 
-#endif // ULIB_CONCURRENCY && !ULIB_PLATFORM_SYNC
+#endif // ULIB_CONCURRENCY
 
 #endif // ULOCK_P_H
