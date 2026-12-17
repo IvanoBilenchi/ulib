@@ -77,6 +77,9 @@ ulib_uint p_ustring_large_size(struct p_ustring_large string) {
 /**
  * An immutable string.
  *
+ * @note Short strings are stored inline, so copies of a string do not necessarily share
+ *       its buffer.
+ *
  * @struct UString
  */
 typedef struct UString {
@@ -155,6 +158,10 @@ ulib_uint ustring_length(UString string) {
  *
  * @param string String.
  * @return String buffer.
+ *
+ * @note The buffer may be stored inline, in which case it is only valid for as long as
+ *       this specific @type{UString} object is: for example, the buffer of a string
+ *       parameter does not outlive the function call.
  *
  * @alias char const *ustring_data(UString string);
  */

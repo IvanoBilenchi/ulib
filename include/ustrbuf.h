@@ -39,7 +39,7 @@ typedef struct UVec(char) UStrBuf;
  *
  * @return Initialized string buffer.
  *
- * @destructor{ustrbuf_deinit}
+ * @destructor{ustrbuf_deinit,ustrbuf_to_string}
  */
 ULIB_INLINE
 UStrBuf ustrbuf(void) {

@@ -29,8 +29,10 @@ set(DOXYGEN_PREDEFINED "ULIB_DOCS=1")
 set(DOXYGEN_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/doxygen")
 set(DOXYGEN_XML_OUTPUT_DIRECTORY "${DOXYGEN_OUTPUT_DIRECTORY}/xml")
 set(DOXYGEN_ALIASES
-    [[destructor{1}="@note The returned object must be destroyed by calling <tt>#\1</tt>."]]
-    [[cdestructor{1}="@note The returned object must be destroyed by calling <tt>\1</tt>."]]
+    [[destructor{1}="@note The returned object must be destroyed via <tt>#\1</tt>."]]
+    [[destructor{2}="@note The returned object must be destroyed via <tt>#\1</tt> or <tt>#\2</tt>."]]
+    [[cdestructor{1}="@note The returned object must be destroyed via <tt>\1</tt>."]]
+    [[cdestructor{2}="@note The returned object must be destroyed via <tt>\1</tt> or <tt>\2</tt>."]]
     [[func{1}="<tt>#\1</tt>"]]
     [[cfunc{1}="<tt>\1</tt>"]]
     [[type{1}="<tt>#\1</tt>"]]

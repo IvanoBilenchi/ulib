@@ -125,7 +125,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           if [ ${{matrix.lib_type}} == 'SHARED' ]; then
-            for exe_dir in test bench; do
+            for exe_dir in test bench examples; do
               cp ${{env.config}}/*.dll ${exe_dir}/${{env.config}}
             done
           fi

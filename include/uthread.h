@@ -148,8 +148,7 @@ typedef struct UThread {
  * @param arg Argument passed to `func`.
  * @return Return code.
  *
- * @destructor{uthread_join}
- * @destructor{uthread_detach}
+ * @destructor{uthread_join,uthread_detach}
  */
 ULIB_API
 ulib_ret uthread(UThread *thread, void (*func)(void *), void *arg);

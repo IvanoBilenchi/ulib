@@ -1,6 +1,16 @@
 # uLib
 
-*uLib* is a modern library for C applications.
+*uLib* is a modern library for C applications. It provides:
+
+- Generic, type-safe containers: vectors, hash tables and intrusive linked lists.
+- Strings, string buffers, and input and output streams.
+- Concurrency: threads, atomics, locks and other synchronization primitives, through an API
+  that keeps building when concurrency is disabled.
+- Logging, unit testing, memory leak detection and performance measurement.
+- Time, random numbers, platform detection and other utilities.
+
+It is portable, from desktop operating systems to microcontrollers, and configurable at build
+time.
 
 ### Documentation
 
