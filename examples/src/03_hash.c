@@ -1,6 +1,6 @@
 /*
- * Working with hash tables (UHash): counting
- * words with a map, and skipping some via a set.
+ * Working with hash sets (UHSet) and maps (UHMap):
+ * counting words with a map, and skipping some via a set.
  *
  * @author Ivano Bilenchi
  *
@@ -13,35 +13,35 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Like UVec, UHash generates a distinct type for each key and value
-// type. uLib provides builtin tables keyed by its own types, such
-// as UHash(UString), whose values are void pointers. This generates
-// a static WordCount table type, mapping strings to counts.
-UHASH_INIT(WordCount, UString, ulib_uint, ustring_hash, ustring_equals)
+// Like UVec, UHSet generates code for each key type: uLib provides builtin
+// sets keyed by its own types, such as UHSet(UString). A map reuses all
+// of its set's code, and only adds typed access to its values. This defines
+// UHMap(UString, ulib_uint), mapping strings to counts.
+UHMAP_DECL(UString, ulib_uint)
 
 // Takes ownership of the word: the table keeps it as a key if it is new.
-static ulib_ret count_word(UHash(WordCount) *counts, UString word) {
-    // uhash_put adds the key if it is missing, and
+static ulib_ret count_word(UHMap(UString, ulib_uint) * counts, UString word) {
+    // uhmap_put adds the key if it is missing, and
     // returns the index of its entry either way.
     ulib_uint i;
-    ulib_ret const ret = uhash_put(WordCount, counts, word, &i);
+    ulib_ret const ret = uhmap_put(UString, ulib_uint, counts, word, &i);
     if (ret != ULIB_OK) ustring_deinit(&word);
     if (ulib_is_err(ret)) return ret;
 
     // ULIB_NO means the key was already present, so its entry already holds a count.
-    ulib_uint count = ret == ULIB_NO ? uhmap_val(WordCount, counts, i) : 0;
-    uhmap_set_val(WordCount, counts, i, ++count);
+    ulib_uint count = ret == ULIB_NO ? uhmap_val(UString, ulib_uint, counts, i) : 0;
+    uhmap_set_val(UString, ulib_uint, counts, i, ++count);
     return ULIB_OK;
 }
 
-static ulib_ret add_word(UHash(WordCount) *counts, UHash(UString) const *skip,
-                         char const *text, size_t len) {
+static ulib_ret add_word(UHMap(UString, ulib_uint) * counts,
+                         UHSet(UString) const *skip, char const *text, size_t len) {
     // Words are slices of the text, and wrapping requires
     // a null-terminated buffer, so they are copied.
     UString word = ustring_copy(text, len);
     if (ustring_is_null(word)) return ULIB_ERR_MEM;
 
-    if (uhash_contains(UString, skip, word)) {
+    if (uhset_contains(UString, skip, word)) {
         ustring_deinit(&word);
         return ULIB_OK;
     }
@@ -49,8 +49,8 @@ static ulib_ret add_word(UHash(WordCount) *counts, UHash(UString) const *skip,
     return count_word(counts, word);
 }
 
-static ulib_ret
-count_words(UHash(WordCount) *counts, UHash(UString) const *skip, char const *text) {
+static ulib_ret count_words(UHMap(UString, ulib_uint) * counts,
+                            UHSet(UString) const *skip, char const *text) {
     while (*text) {
         size_t const len = strcspn(text, " ");
 
@@ -65,22 +65,22 @@ count_words(UHash(WordCount) *counts, UHash(UString) const *skip, char const *te
     return ULIB_OK;
 }
 
-static void print_counts(UHash(WordCount) const *counts) {
+static void print_counts(UHMap(UString, ulib_uint) const *counts) {
     // Iteration order is unspecified.
-    uhash_foreach (WordCount, counts, it) {
+    uhmap_foreach(UString, ulib_uint, counts, it) {
         ulog_info("%s: %" ULIB_UINT_FMT, ustring_data(*it.key), *it.val);
     }
 }
 
-static void deinit_counts(UHash(WordCount) *counts) {
-    // The table owns its keys, so they must be released before it.
-    uhash_foreach (WordCount, counts, it) {
+static void deinit_counts(UHMap(UString, ulib_uint) * counts) {
+    // The map owns its keys, so they must be released before it.
+    uhmap_foreach(UString, ulib_uint, counts, it) {
         ustring_deinit(it.key);
     }
-    uhash_deinit(WordCount, counts);
+    uhmap_deinit(UString, ulib_uint, counts);
 }
 
-static ulib_ret add_skipped_words(UHash(UString) *skip) {
+static ulib_ret add_skipped_words(UHSet(UString) * skip) {
     UString const words[] = {
         ustring_literal("the"),
         ustring_literal("on"),
@@ -95,11 +95,11 @@ static ulib_ret add_skipped_words(UHash(UString) *skip) {
 }
 
 static ulib_ret run(void) {
-    // A table created via uhset is a set: it only stores keys.
-    UHash(UString) skip = uhset(UString);
+    // A set only stores keys.
+    UHSet(UString) skip = uhset(UString);
 
-    // A table created via uhmap is a map: it stores keys and values.
-    UHash(WordCount) counts = uhmap(WordCount);
+    // A map stores keys and values.
+    UHMap(UString, ulib_uint) counts = uhmap(UString, ulib_uint);
 
     ulib_ret ret = add_skipped_words(&skip);
     if (ulib_is_ok(ret)) {
@@ -109,7 +109,7 @@ static ulib_ret run(void) {
     if (ulib_is_ok(ret)) print_counts(&counts);
 
     deinit_counts(&counts);
-    uhash_deinit(UString, &skip);
+    uhset_deinit(UString, &skip);
     return ret;
 }
 

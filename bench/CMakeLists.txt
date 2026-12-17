@@ -30,8 +30,10 @@ endif()
 
 # Tests
 
+# Sanitizer builds run benchmarks several times slower, past the default test timeout.
 function(ulib_add_bench_test NAME TARGET)
     add_test(NAME "${NAME}" COMMAND "$<TARGET_FILE:${TARGET}>" ${ARGN})
+    set_tests_properties("${NAME}" PROPERTIES TIMEOUT 60)
 endfunction()
 
 ulib_add_bench_test("Benchmark: UHash" ulib-bench-uhash)

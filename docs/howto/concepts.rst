@@ -48,7 +48,7 @@ not be deinitialized, and must not outlive the memory they reference.
 Generic containers
 ==================
 
-Containers such as :type:`UVec` and :type:`UHash` are macros that generate a distinct type, and
+Containers such as :type:`UVec` and :type:`UHSet` are macros that generate a distinct type, and
 its functions, for each element type. Their API takes the element type as its first argument:
 
 .. code-block:: c

@@ -18,14 +18,16 @@
 
 #include "ualloc.h"
 #include "uattrs.h"
+#include "ubit.h"
 #include "udebug.h"
 #include "uhash_func.h" // IWYU pragma: export
 #include "uiter.h"      // IWYU pragma: keep, needed for UIter
-#include "ulib_ret_t.h" // IWYU pragma: keep, needed for ulib_ret
+#include "ulib_ret.h"
 #include "unumber.h"
 #include "uutils.h"
 #include "uwarning.h" // IWYU pragma: keep, needed for ulib_unused
 #include <limits.h>
+#include <stdint.h>
 #include <string.h>
 
 ULIB_BEGIN_DECLS
@@ -33,60 +35,49 @@ ULIB_BEGIN_DECLS
 // Types
 
 /**
- * References a specific hash table type.
+ * References a specific hash set type.
  *
- * @param T Hash table type.
+ * @note Generated names are built from the element type, so it must be a single identifier: use a
+ *       typedef for any other type, such as @ctype{unsigned int} or @ctype{char *}.
+ *
+ * @param T @ctype{symbol} Type of the elements.
  */
-#define UHash(T) ULIB_MACRO_CONCAT(UHash_, T)
+#define UHSet(T) ULIB_MACRO_CONCAT(UHSet_, T)
 
 /**
- * Generic hash table type.
+ * Generic hash set type.
  *
  * @note This is a placeholder for documentation purposes. You should use the
- *       @func{UHash(T)} macro to reference a specific hash table type.
- * @alias typedef struct UHash(T) UHash(T);
+ *       @func{UHSet(T)} macro to reference a specific hash set type.
+ * @alias typedef struct UHSet(T) UHSet(T);
  */
 
 /**
- * Hash table key type.
+ * References a specific hash map type.
  *
- * @param T Hash table type.
+ * @note Generated names are built from the key and value types, so both must be single
+ *       identifiers: use a typedef for any other type, such as @ctype{unsigned int} or
+ *       @ctype{char *}.
  *
- * @note While you can use this macro to reference the key type of a @func{UHash(T)},
- *       it is usually better to directly use the type specified when defining the hash table type.
+ * @param T @ctype{symbol} Type of the keys.
+ * @param V @ctype{symbol} Type of the values.
  */
-#define UHashKey(T) ULIB_MACRO_CONCAT(ULIB_MACRO_CONCAT(uhash_, T), _key)
+#define UHMap(T, V) ULIB_MACRO_CONCAT(UHMap_, ULIB_MACRO_CONCAT(T, ULIB_MACRO_CONCAT(_, V)))
 
 /**
- * Generic hash table key type.
+ * Generic hash map type.
  *
- * @note This is a placeholder for documentation purposes.
- * @alias typedef HashTableKeyType uhash_T_key;
- */
-
-/**
- * Hash table value type.
- *
- * @param T Hash table type.
- *
- * @note While you can use this macro to reference the value type of a @func{UHash(T)},
- *       it is usually better to directly use the type specified when defining the hash table type.
- */
-#define UHashVal(T) ULIB_MACRO_CONCAT(ULIB_MACRO_CONCAT(uhash_, T), _val)
-
-/**
- * Generic hash table value type.
- *
- * @note This is a placeholder for documentation purposes.
- * @alias typedef HashTableValueType uhash_T_val;
+ * @note This is a placeholder for documentation purposes. You should use the
+ *       @func{UHMap(T, V)} macro to reference a specific hash map type.
+ * @alias typedef struct UHMap(T, V) UHMap(T, V);
  */
 
 /**
- * Hash table type forward declaration.
+ * Hash set type forward declaration.
  *
- * @param T @ctype{symbol} Hash table type.
+ * @param T @ctype{symbol} Type of the elements.
  */
-#define uhash_decl(T) typedef struct UHash(T) UHash(T)
+#define uhset_decl(T) typedef struct UHSet(T) UHSet(T)
 
 /**
  * @defgroup UHash_constants UHash constants
@@ -95,12 +86,6 @@ ULIB_BEGIN_DECLS
 
 /// Index returned when a key is not present in the hash table.
 #define UHASH_INDEX_MISSING ULIB_UINT_MAX
-
-/**
- * Use it as the value type in declarations if
- * you're only going to use the hash table as a set.
- */
-#define UHASH_VAL_IGNORE char
 
 /**
  * Computes the maximum number of elements that the table can contain
@@ -127,346 +112,414 @@ ULIB_BEGIN_DECLS
 #define p_uhash_size_gt0(h) p_uhash_size_from_exp((h)->_exp)
 #define P_UHASH_SIZE_MAX ulib_uint_pow2((sizeof(ulib_uint) * CHAR_BIT) - 1)
 
-// Flags manipulation macros.
-#define p_uhf_size(m) ((m) <= 32 ? 1 : (m) >> 5U)
-#define p_uhf_size_from_exp(e) ((e) <= 5U ? 1U : p_uhash_size_from_exp((e) - 5U))
-#define p_uhf_bit(i) ((uint32_t)1U << ((i) & 0x1fU))
-#define p_uhf_is_used(flag, i) ((flag)[(i) >> 5U] & p_uhf_bit(i))
-#define p_uhf_set_used(flag, i) ((flag)[(i) >> 5U] |= p_uhf_bit(i))
-#define p_uhf_set_empty(flag, i) ((flag)[(i) >> 5U] &= ~p_uhf_bit(i))
+// Flags manipulation macros. Flags are machine words, so that iterating skips empty buckets
+// a word at a time.
+#define P_UHF_WORD_BITS ((ulib_uint)(sizeof(size_t) * CHAR_BIT))
+#define p_uhf_size(m) (((size_t)(m) + P_UHF_WORD_BITS - 1U) / P_UHF_WORD_BITS)
+#define p_uhf_size_from_exp(e) p_uhf_size(p_uhash_size_from_exp(e))
+#define p_uhf_bit(i) ((size_t)1U << ((i) % P_UHF_WORD_BITS))
+#define p_uhf_is_used(flag, i) ((flag)[(i) / P_UHF_WORD_BITS] & p_uhf_bit(i))
+#define p_uhf_set_used(flag, i) ((flag)[(i) / P_UHF_WORD_BITS] |= p_uhf_bit(i))
+#define p_uhf_set_empty(flag, i) ((flag)[(i) / P_UHF_WORD_BITS] &= ~p_uhf_bit(i))
+
+// Iterates over the used buckets a flag word at a time, so empty buckets cost no branches.
+typedef struct p_uhash_cursor {
+    size_t word;
+    ulib_uint base;
+} p_uhash_cursor;
+
+// Initialized in place: returned by value, the compiler may pack both fields in one register.
+ULIB_INLINE void p_uhash_cursor_init(p_uhash_cursor *cursor, size_t const *flags, ulib_uint size) {
+    cursor->word = size ? flags[0] : 0;
+    cursor->base = 0;
+}
+
+ULIB_INLINE bool
+p_uhash_cursor_next(p_uhash_cursor *cursor, size_t const *flags, ulib_uint size, ulib_uint *i) {
+    while (!cursor->word) {
+        cursor->base += P_UHF_WORD_BITS;
+        if (cursor->base >= size) return false;
+        cursor->word = flags[cursor->base / P_UHF_WORD_BITS];
+    }
+    ulib_byte const bit = (ulib_byte)ubit_first_set(cursor->word);
+    *i = cursor->base;
+    *i += bit;
+    cursor->word &= cursor->word - 1U;
+    return true;
+}
 
 ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) {
     return (buckets >> 1U) + (buckets >> 2U); // 0.75 * buckets
 }
 
-#define P_UHASH_DEF_TYPE_HEAD(T, uh_key, uh_val)                                                   \
-    typedef struct UHash_##T {                                                                     \
+ULIB_CONST ULIB_INLINE unsigned char *p_uhash_val_at(void *vals, ulib_uint i, size_t size) {
+    return (unsigned char *)vals + ((size_t)i * size);
+}
+
+ULIB_INLINE void p_uhash_free_vals(void **vals) {
+    if (!vals) return;
+    ulib_free(*vals);
+    *vals = NULL;
+}
+
+// Values are moved without calls, so that deleting stays a leaf function: a call anywhere in its
+// loop makes every delete save and restore registers, even in sets, which have no values.
+// Each copy loads into a local, then stores from it: clang would merge plain 4 and 8 byte
+// memcpys into a single memcpy of the runtime size, which is a function call.
+
+ULIB_INLINE void p_uhash_copy_u32(unsigned char *d, unsigned char const *s) {
+    uint32_t t;
+    memcpy(&t, s, sizeof(t));
+    memcpy(d, &t, sizeof(t));
+}
+
+ULIB_INLINE void p_uhash_copy_u64(unsigned char *d, unsigned char const *s) {
+    uint64_t t;
+    memcpy(&t, s, sizeof(t));
+    memcpy(d, &t, sizeof(t));
+}
+
+ULIB_INLINE void p_uhash_swap_u32(unsigned char *a, unsigned char *b) {
+    uint32_t ta;
+    uint32_t tb;
+    memcpy(&ta, a, sizeof(ta));
+    memcpy(&tb, b, sizeof(tb));
+    memcpy(a, &tb, sizeof(tb));
+    memcpy(b, &ta, sizeof(ta));
+}
+
+ULIB_INLINE void p_uhash_swap_u64(unsigned char *a, unsigned char *b) {
+    uint64_t ta;
+    uint64_t tb;
+    memcpy(&ta, a, sizeof(ta));
+    memcpy(&tb, b, sizeof(tb));
+    memcpy(a, &tb, sizeof(tb));
+    memcpy(b, &ta, sizeof(ta));
+}
+
+ULIB_INLINE void p_uhash_val_copy(void *vals, ulib_uint dst, ulib_uint src, size_t size) {
+    unsigned char *d = p_uhash_val_at(vals, dst, size);
+    unsigned char const *s = p_uhash_val_at(vals, src, size);
+
+    if (size == sizeof(uint32_t)) {
+        p_uhash_copy_u32(d, s);
+        return;
+    }
+
+    if (size == sizeof(uint64_t)) {
+        p_uhash_copy_u64(d, s);
+        return;
+    }
+
+    for (; size >= sizeof(uint32_t); size -= sizeof(uint32_t)) {
+        p_uhash_copy_u32(d, s);
+        d += sizeof(uint32_t);
+        s += sizeof(uint32_t);
+    }
+
+    for (; size; --size) *d++ = *s++;
+}
+
+ULIB_INLINE void p_uhash_val_swap(void *vals, ulib_uint i, ulib_uint j, size_t size) {
+    unsigned char *a = p_uhash_val_at(vals, i, size);
+    unsigned char *b = p_uhash_val_at(vals, j, size);
+
+    if (size == sizeof(uint32_t)) {
+        p_uhash_swap_u32(a, b);
+        return;
+    }
+
+    if (size == sizeof(uint64_t)) {
+        p_uhash_swap_u64(a, b);
+        return;
+    }
+
+    for (; size >= sizeof(uint32_t); size -= sizeof(uint32_t)) {
+        p_uhash_swap_u32(a, b);
+        a += sizeof(uint32_t);
+        b += sizeof(uint32_t);
+    }
+
+    for (; size; --size, ++a, ++b) ulib_swap(unsigned char, *a, *b);
+}
+
+/*
+ * Defines a new hash set type.
+ *
+ * @param T @ctype{symbol} Type of the elements.
+ */
+#define P_UHSET_DEF_TYPE_HEAD(T)                                                                   \
+    typedef struct UHSet_##T {                                                                     \
         /** @cond */                                                                               \
-        ulib_byte _is_map;                                                                         \
         ulib_byte _exp;                                                                            \
         ulib_uint _count;                                                                          \
-        uint32_t *_flags;                                                                          \
-        uh_key *_keys;                                                                             \
-        uh_val *_vals;                                                                             \
+        size_t *_flags;                                                                            \
+        T *_keys;                                                                                  \
         /** @endcond */
 
-#define P_UHASH_DEF_TYPE_FOOT(T, uh_key, uh_val)                                                   \
+#define P_UHSET_DEF_TYPE_FOOT(T)                                                                   \
     }                                                                                              \
-    UHash_##T;                                                                                     \
+    UHSet_##T;                                                                                     \
                                                                                                    \
     /** @cond */                                                                                   \
-    typedef uh_key UHashKey(T);                                                                    \
-    typedef uh_val UHashVal(T);                                                                    \
-    typedef struct UHash_Loop_##T {                                                                \
-        UHash(T) const *h;                                                                         \
-        uh_key *key;                                                                               \
-        uh_val *val;                                                                               \
+    typedef struct UHSet_Loop_##T {                                                                \
+        UHSet(T) const *_h;                                                                        \
+        T *key;                                                                                    \
         ulib_uint i;                                                                               \
-        ulib_uint size;                                                                            \
-    } UHash_Loop_##T;                                                                              \
+        ulib_uint _size;                                                                           \
+        p_uhash_cursor _cursor;                                                                    \
+    } UHSet_Loop_##T;                                                                              \
     /** @endcond */
 
-/*
- * Defines a new hash table type.
- *
- * @param T @ctype{symbol} Hash table type.
- * @param uh_key @ctype{type} Hash table key type.
- * @param uh_val @ctype{type} Hash table value type.
- */
-#define P_UHASH_DEF_TYPE(T, uh_key, uh_val)                                                        \
-    P_UHASH_DEF_TYPE_HEAD(T, uh_key, uh_val)                                                       \
-    P_UHASH_DEF_TYPE_FOOT(T, uh_key, uh_val)
+#define P_UHSET_DEF_TYPE(T)                                                                        \
+    P_UHSET_DEF_TYPE_HEAD(T)                                                                       \
+    P_UHSET_DEF_TYPE_FOOT(T)
 
 /*
- * Defines a new hash table type with per-instance hash and equality functions.
+ * Defines a new hash set type with per-instance hash and equality functions.
  *
- * @param T @ctype{symbol} Hash table type.
- * @param uh_key @ctype{type} Hash table key type.
- * @param uh_val @ctype{type} Hash table value type.
+ * @param T @ctype{symbol} Type of the elements.
  */
-#define P_UHASH_DEF_TYPE_PI(T, uh_key, uh_val)                                                     \
-    P_UHASH_DEF_TYPE_HEAD(T, uh_key, uh_val)                                                       \
-    ulib_uint (*_hfunc)(uh_key key);                                                               \
-    bool (*_efunc)(uh_key lhs, uh_key rhs);                                                        \
-    P_UHASH_DEF_TYPE_FOOT(T, uh_key, uh_val)
+#define P_UHSET_DEF_TYPE_PI(T)                                                                     \
+    P_UHSET_DEF_TYPE_HEAD(T)                                                                       \
+    ulib_uint (*_hfunc)(T key);                                                                    \
+    bool (*_efunc)(T lhs, T rhs);                                                                  \
+    P_UHSET_DEF_TYPE_FOOT(T)
 
 /*
- * Generates function declarations for the specified hash table type.
+ * Generates function declarations for the specified hash set type.
  *
- * @param T @ctype{symbol} Hash table type.
+ * @param T @ctype{symbol} Type of the elements.
  * @param ATTRS @ctype{attributes} Attributes of the declarations.
- * @param uh_key @ctype{type} Hash table key type.
- * @param uh_val @ctype{type} Hash table value type.
  */
-#define P_UHASH_DECL(T, ATTRS, uh_key, uh_val)                                                     \
+#define P_UHSET_DECL(T, ATTRS)                                                                     \
     /** @cond */                                                                                   \
-    ATTRS ulib_ret uhash_populate_##T(UHash_##T *h, uh_key const *keys, uh_val const *vals,        \
-                                      ulib_uint n);                                                \
-    ATTRS void uhash_deinit_##T(UHash_##T *h);                                                     \
-    ATTRS ulib_ret uhash_copy_##T(UHash_##T const *src, UHash_##T *dest);                          \
-    ATTRS ulib_ret uhash_copy_as_set_##T(UHash_##T const *src, UHash_##T *dest);                   \
-    ATTRS void uhash_clear_##T(UHash_##T *h);                                                      \
-    ATTRS ULIB_PURE ulib_uint uhash_get_##T(UHash_##T const *h, uh_key key);                       \
-    ATTRS ulib_ret uhash_resize_##T(UHash_##T *h, ulib_uint new_size);                             \
-    ATTRS ulib_ret uhash_put_##T(UHash_##T *h, uh_key key, ulib_uint *idx);                        \
-    ATTRS void uhash_delete_##T(UHash_##T *h, ulib_uint k);                                        \
-    ATTRS ULIB_CONST UHash_##T uhmap_##T(void);                                                    \
-    ATTRS ULIB_PURE uh_val uhmap_get_##T(UHash_##T const *h, uh_key key, uh_val if_missing);       \
-    ATTRS ulib_ret uhmap_set_##T(UHash_##T *h, uh_key key, uh_val value, uh_val *existing);        \
-    ATTRS ulib_ret uhmap_add_##T(UHash_##T *h, uh_key key, uh_val value, uh_val *existing);        \
-    ATTRS bool uhmap_replace_##T(UHash_##T *h, uh_key key, uh_val value, uh_val *replaced);        \
-    ATTRS bool uhmap_remove_##T(UHash_##T *h, uh_key key, uh_key *r_key, uh_val *r_val);           \
-    ATTRS ULIB_CONST UHash_##T uhset_##T(void);                                                    \
-    ATTRS ulib_ret uhset_insert_##T(UHash_##T *h, uh_key key, uh_key *existing);                   \
-    ATTRS bool uhset_replace_##T(UHash_##T *h, uh_key key, uh_key *replaced);                      \
-    ATTRS bool uhset_remove_##T(UHash_##T *h, uh_key key, uh_key *removed);                        \
-    ATTRS ULIB_PURE bool uhset_is_superset_##T(UHash_##T const *h1, UHash_##T const *h2);          \
-    ATTRS ulib_ret uhset_union_##T(UHash_##T *h1, UHash_##T const *h2, UHash_##T *added);          \
-    ATTRS ulib_ret uhset_intersect_##T(UHash_##T *h1, UHash_##T const *h2, UHash_##T *diff);       \
-    ATTRS ulib_ret uhset_diff_##T(UHash_##T *h1, UHash_##T const *h2, UHash_##T *inter);           \
-    ATTRS ULIB_PURE ulib_uint uhset_hash_##T(UHash_##T const *h);                                  \
-    ATTRS ULIB_PURE uh_key uhset_get_any_##T(UHash_##T const *h, uh_key if_empty);                 \
+    ATTRS ULIB_CONST UHSet_##T uhset_##T(void);                                                    \
+    ATTRS ulib_ret p_uhset_populate_##T(UHSet_##T *h, T const *keys, void const *src_vals,         \
+                                        ulib_uint n, void **vals, size_t val_size);                \
+    ATTRS void uhset_deinit_##T(UHSet_##T *h);                                                     \
+    ATTRS ulib_ret p_uhset_copy_##T(UHSet_##T const *src, UHSet_##T *dest, void const *src_vals,   \
+                                    void **dest_vals, size_t val_size);                            \
+    ATTRS ulib_ret uhset_copy_##T(UHSet_##T const *src, UHSet_##T *dest);                          \
+    ATTRS void uhset_clear_##T(UHSet_##T *h);                                                      \
+    ATTRS ULIB_PURE ulib_uint uhset_find_##T(UHSet_##T const *h, T key);                           \
+    ATTRS ulib_ret p_uhset_resize_##T(UHSet_##T *h, ulib_uint new_size, void **vals,               \
+                                      size_t val_size);                                            \
+    ATTRS ulib_ret p_uhset_put_##T(UHSet_##T *h, T key, ulib_uint *idx, void **vals,               \
+                                   size_t val_size);                                               \
+    ATTRS void p_uhset_delete_##T(UHSet_##T *h, ulib_uint k, void *vals, size_t val_size);         \
+    ATTRS ulib_ret uhset_insert_##T(UHSet_##T *h, T key, T *existing);                             \
+    ATTRS bool uhset_replace_##T(UHSet_##T *h, T key, T *replaced);                                \
+    ATTRS bool uhset_remove_##T(UHSet_##T *h, T key, T *removed);                                  \
+    ATTRS ULIB_PURE bool uhset_is_superset_##T(UHSet_##T const *h1, UHSet_##T const *h2);          \
+    ATTRS ulib_ret uhset_union_##T(UHSet_##T *h1, UHSet_##T const *h2, UHSet_##T *added);          \
+    ATTRS ulib_ret uhset_intersect_##T(UHSet_##T *h1, UHSet_##T const *h2, UHSet_##T *diff);       \
+    ATTRS ulib_ret uhset_diff_##T(UHSet_##T *h1, UHSet_##T const *h2, UHSet_##T *inter);           \
+    ATTRS ULIB_PURE ulib_uint uhset_hash_##T(UHSet_##T const *h);                                  \
+    ATTRS ULIB_PURE T uhset_get_any_##T(UHSet_##T const *h, T if_empty);                           \
     /** @endcond */
 
 /*
- * Generates function declarations for the specified hash table type
+ * Generates function declarations for the specified hash set type
  * with per-instance hash and equality functions.
  *
- * @param T @ctype{symbol} Hash table type.
+ * @param T @ctype{symbol} Type of the elements.
  * @param ATTRS @ctype{attributes} Attributes of the declarations.
- * @param uh_key @ctype{type} Hash table key type.
- * @param uh_val @ctype{type} Hash table value type.
  */
-#define P_UHASH_DECL_PI(T, ATTRS, uh_key, uh_val)                                                  \
-    P_UHASH_DECL(T, ATTRS, uh_key, uh_val)                                                         \
+#define P_UHSET_DECL_PI(T, ATTRS)                                                                  \
+    P_UHSET_DECL(T, ATTRS)                                                                         \
     /** @cond */                                                                                   \
-    ATTRS ULIB_CONST UHash_##T uhmap_pi_##T(ulib_uint (*hash_func)(uh_key key),                    \
-                                            bool (*equal_func)(uh_key lhs, uh_key rhs));           \
-    ATTRS ULIB_CONST UHash_##T uhset_pi_##T(ulib_uint (*hash_func)(uh_key key),                    \
-                                            bool (*equal_func)(uh_key lhs, uh_key rhs));           \
+    ATTRS ULIB_CONST UHSet_##T uhset_pi_##T(ulib_uint (*hash_func)(T key),                         \
+                                            bool (*equal_func)(T lhs, T rhs));                     \
+                                                                                                   \
     /** @endcond */
 
 /*
- * Generates inline function definitions for the specified hash table type.
+ * Generates inline function definitions for the specified hash set type.
  *
- * @param T @ctype{symbol} Hash table type.
+ * @param T @ctype{symbol} Type of the elements.
  * @param ATTRS @ctype{attributes} Attributes of the definitions.
- * @param uh_key @ctype{type} Hash table key type.
- * @param uh_val @ctype{type} Hash table value type.
  */
-#define P_UHASH_DEF_INLINE(T, ATTRS, uh_key, uh_val)                                               \
+#define P_UHSET_DEF_INLINE(T, ATTRS)                                                               \
     /** @cond */                                                                                   \
-    ATTRS ULIB_PURE ULIB_INLINE bool uhash_is_map_##T(UHash_##T const *h) {                        \
-        return h->_is_map;                                                                         \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhash_size_##T(UHash_##T const *h) {                     \
+    ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhset_size_##T(UHSet_##T const *h) {                     \
         if (!h->_exp) return 0;                                                                    \
         return p_uhash_size_from_exp(h->_exp);                                                     \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhash_count_##T(UHash_##T const *h) {                    \
+    ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhset_count_##T(UHSet_##T const *h) {                    \
         return h->_count;                                                                          \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_INLINE UHash_##T uhash_move_##T(UHash_##T *h) {                                     \
-        UHash_##T temp = *h;                                                                       \
-        UHash_##T zero = ulib_zero_init;                                                           \
+    ATTRS ULIB_INLINE UHSet_##T uhset_move_##T(UHSet_##T *h) {                                     \
+        UHSet_##T temp = *h;                                                                       \
+        UHSet_##T zero = ulib_zero_init;                                                           \
         *h = zero;                                                                                 \
         return temp;                                                                               \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_PURE ULIB_INLINE bool uhash_exists_##T(UHash_##T const *h, ulib_uint i) {           \
+    ATTRS ULIB_PURE ULIB_INLINE bool uhset_exists_##T(UHSet_##T const *h, ulib_uint i) {           \
         return p_uhf_is_used(h->_flags, i);                                                        \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_PURE ULIB_INLINE uh_key uhash_key_##T(UHash_##T const *h, ulib_uint i) {            \
+    ATTRS ULIB_PURE ULIB_INLINE T uhset_key_##T(UHSet_##T const *h, ulib_uint i) {                 \
         return h->_keys[i];                                                                        \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhash_key_idx_##T(UHash_##T const *h,                    \
-                                                            uh_key const *key) {                   \
+    ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhset_key_idx_##T(UHSet_##T const *h, T const *key) {    \
         return (ulib_uint)(key - h->_keys);                                                        \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_INLINE void uhash_set_key_##T(UHash_##T *h, ulib_uint i, uh_key key) {              \
+    ATTRS ULIB_INLINE void uhset_set_key_##T(UHSet_##T *h, ulib_uint i, T key) {                   \
         h->_keys[i] = key;                                                                         \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_PURE ULIB_INLINE uh_val uhmap_val_##T(UHash_##T const *h, ulib_uint i) {            \
-        return h->_vals[i];                                                                        \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhmap_val_idx_##T(UHash_##T const *h,                    \
-                                                            uh_val const *val) {                   \
-        return (ulib_uint)(val - h->_vals);                                                        \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS ULIB_INLINE void uhmap_set_val_##T(UHash_##T *h, ulib_uint i, uh_val val) {              \
-        h->_vals[i] = val;                                                                         \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhash_next_##T(UHash_##T const *h, ulib_uint i) {        \
-        ulib_uint const size = uhash_size_##T(h);                                                  \
-        for (; i < size && !uhash_exists(T, h, i); ++i) {}                                         \
+    ATTRS ULIB_PURE ULIB_INLINE ulib_uint uhset_next_##T(UHSet_##T const *h, ulib_uint i) {        \
+        ulib_uint const size = uhset_size_##T(h);                                                  \
+        for (; i < size && !uhset_exists_##T(h, i); ++i) {}                                        \
         return i;                                                                                  \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_PURE ULIB_INLINE bool uhash_contains_##T(UHash_##T const *h, uh_key key) {          \
-        return uhash_get_##T(h, key) != UHASH_INDEX_MISSING;                                       \
+    ATTRS ULIB_PURE ULIB_INLINE bool uhset_contains_##T(UHSet_##T const *h, T key) {               \
+        return uhset_find_##T(h, key) != UHASH_INDEX_MISSING;                                      \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_INLINE ulib_ret uhash_shrink_##T(UHash_##T *h) {                                    \
-        return uhash_resize_##T(h, h->_count);                                                     \
+    ATTRS ULIB_INLINE ulib_ret uhset_resize_##T(UHSet_##T *h, ulib_uint new_size) {                \
+        return p_uhset_resize_##T(h, new_size, NULL, 0);                                           \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_PURE ULIB_INLINE bool uhset_equals_##T(UHash_##T const *h1, UHash_##T const *h2) {  \
+    ATTRS ULIB_INLINE ulib_ret uhset_shrink_##T(UHSet_##T *h) {                                    \
+        return uhset_resize_##T(h, h->_count);                                                     \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS ULIB_INLINE ulib_ret uhset_put_##T(UHSet_##T *h, T key, ulib_uint *idx) {                \
+        return p_uhset_put_##T(h, key, idx, NULL, 0);                                              \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS ULIB_INLINE void uhset_delete_##T(UHSet_##T *h, ulib_uint k) {                           \
+        p_uhset_delete_##T(h, k, NULL, 0);                                                         \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS ULIB_PURE ULIB_INLINE bool uhset_equals_##T(UHSet_##T const *h1, UHSet_##T const *h2) {  \
         return h1->_count == h2->_count && uhset_is_superset_##T(h1, h2);                          \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_PURE ULIB_INLINE UIter uhash_iter_##T(UHash_##T const *h) {                         \
-        return p_uiter_hash((void *)h, uhash_size_##T(h), sizeof(uh_key));                         \
+    ATTRS ULIB_PURE ULIB_INLINE UIter uhset_iter_##T(UHSet_##T const *h) {                         \
+        return p_uiter_hash((void *)h, uhset_size_##T(h), sizeof(T));                              \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_PURE ULIB_INLINE UHash_Loop_##T p_uhash_loop_##T(UHash_##T const *h) {              \
-        UHash_Loop_##T loop = ulib_zero_init;                                                      \
-        loop.h = h;                                                                                \
-        loop.size = uhash_size_##T(h);                                                             \
+    ATTRS ULIB_PURE ULIB_INLINE UHSet_Loop_##T p_uhset_loop_##T(UHSet_##T const *h) {              \
+        UHSet_Loop_##T loop = ulib_zero_init;                                                      \
+        loop._h = h;                                                                               \
+        loop._size = uhset_size_##T(h);                                                            \
+        p_uhash_cursor_init(&loop._cursor, h->_flags, loop._size);                                 \
         return loop;                                                                               \
     }                                                                                              \
                                                                                                    \
-    ATTRS ULIB_INLINE bool p_uhash_loop_next_##T(UHash_Loop_##T *loop) {                           \
-        UHash_##T const *h = loop->h;                                                              \
-        loop->i = uhash_next_##T(h, loop->i);                                                      \
-        if (loop->i >= loop->size) return false;                                                   \
-        loop->key = h->_keys + loop->i;                                                            \
-        if (h->_is_map) {                                                                          \
-            ulib_assert(h->_vals);                                                                 \
-            loop->val = h->_vals + loop->i;                                                        \
+    ATTRS ULIB_INLINE bool p_uhset_loop_next_##T(UHSet_Loop_##T *loop) {                           \
+        if (!p_uhash_cursor_next(&loop->_cursor, loop->_h->_flags, loop->_size, &loop->i)) {       \
+            return false;                                                                          \
         }                                                                                          \
+        loop->key = loop->_h->_keys + loop->i;                                                     \
         return true;                                                                               \
     }                                                                                              \
     /** @endcond */
 
 /*
- * Generates init function definitions for the specified hash table type.
+ * Generates init function definitions for the specified hash set type.
  *
- * @param T @ctype{symbol} Hash table type.
+ * @param T @ctype{symbol} Type of the elements.
  * @param ATTRS @ctype{attributes} Attributes of the definitions.
  */
-#define P_UHASH_IMPL_INIT(T, ATTRS)                                                                \
+#define P_UHSET_IMPL_INIT(T, ATTRS)                                                                \
                                                                                                    \
-    ATTRS UHash_##T uhmap_##T(void) {                                                              \
-        UHash_##T h = uhset_##T();                                                                 \
-        h._is_map = 1;                                                                             \
-        return h;                                                                                  \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS UHash_##T uhset_##T(void) {                                                              \
-        UHash_##T h = ulib_zero_init;                                                              \
+    ATTRS UHSet_##T uhset_##T(void) {                                                              \
+        UHSet_##T h = ulib_zero_init;                                                              \
         return h;                                                                                  \
     }
 
 /*
- * Generates init function definitions for the specified hash table type
+ * Generates init function definitions for the specified hash set type
  * with per-instance hash and equality functions.
  *
- * @param T @ctype{symbol} Hash table type.
+ * @param T @ctype{symbol} Type of the elements.
  * @param ATTRS @ctype{attributes} Attributes of the definitions.
- * @param uh_key @ctype{type} Hash table key type.
- * @param default_hfunc @ctype{(uh_key) -> #ulib_uint} Hash function.
- * @param default_efunc @ctype{(uh_key, uh_key) -> bool} Equality function.
+ * @param default_hfunc @ctype{(T) -> #ulib_uint} Hash function.
+ * @param default_efunc @ctype{(T, T) -> bool} Equality function.
  */
-#define P_UHASH_IMPL_INIT_PI(T, ATTRS, uh_key, default_hfunc, default_efunc)                       \
+#define P_UHSET_IMPL_INIT_PI(T, ATTRS, default_hfunc, default_efunc)                               \
                                                                                                    \
-    ATTRS UHash_##T uhmap_##T(void) {                                                              \
-        UHash_##T h = uhset_##T();                                                                 \
-        h._is_map = 1;                                                                             \
-        return h;                                                                                  \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS UHash_##T uhmap_pi_##T(ulib_uint (*hash_func)(uh_key key),                               \
-                                 bool (*equal_func)(uh_key lhs, uh_key rhs)) {                     \
-        UHash_##T h = uhset_pi_##T(hash_func, equal_func);                                         \
-        h._is_map = 1;                                                                             \
-        return h;                                                                                  \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS UHash_##T uhset_##T(void) {                                                              \
-        UHash_##T h = ulib_zero_init;                                                              \
-        h._hfunc = default_hfunc;                                                                  \
-        h._efunc = default_efunc;                                                                  \
-        return h;                                                                                  \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS UHash_##T uhset_pi_##T(ulib_uint (*hash_func)(uh_key key),                               \
-                                 bool (*equal_func)(uh_key lhs, uh_key rhs)) {                     \
-        UHash_##T h = ulib_zero_init;                                                              \
+    ATTRS UHSet_##T uhset_pi_##T(ulib_uint (*hash_func)(T key),                                    \
+                                 bool (*equal_func)(T lhs, T rhs)) {                               \
+        UHSet_##T h = ulib_zero_init;                                                              \
         h._hfunc = hash_func;                                                                      \
         h._efunc = equal_func;                                                                     \
         return h;                                                                                  \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS UHSet_##T uhset_##T(void) {                                                              \
+        return uhset_pi_##T(default_hfunc, default_efunc);                                         \
     }
 
 /*
- * Generates common function definitions for the specified hash table type.
+ * Generates common function definitions for the specified hash set type.
  *
- * @param T @ctype{symbol} Hash table type.
+ * @param T @ctype{symbol} Type of the elements.
  * @param ATTRS @ctype{attributes} Attributes of the definitions.
- * @param uh_key @ctype{type} Hash table key type.
- * @param uh_val @ctype{type} Hash table value type.
- * @param hash_func @ctype{(uh_key) -> #ulib_uint} Hash function.
- * @param equal_func @ctype{(uh_key, uh_key) -> bool} Equality function.
+ * @param hash_func @ctype{(T) -> #ulib_uint} Hash function.
+ * @param equal_func @ctype{(T, T) -> bool} Equality function.
  */
-#define P_UHASH_IMPL_COMMON(T, ATTRS, uh_key, uh_val, hash_func, equal_func)                       \
+#define P_UHSET_IMPL_COMMON(T, ATTRS, hash_func, equal_func)                                       \
                                                                                                    \
-    ATTRS ulib_ret uhash_populate_##T(UHash_##T *h, uh_key const *keys, uh_val const *vals,        \
-                                      ulib_uint n) {                                               \
+    ATTRS ulib_ret p_uhset_populate_##T(UHSet_##T *h, T const *keys, void const *src_vals,         \
+                                        ulib_uint n, void **vals, size_t val_size) {               \
         if (n == 0) return ULIB_OK;                                                                \
-        if (uhash_resize_##T(h, n)) goto err;                                                      \
+        ulib_analyzer_assert(h);                                                                   \
+        if (p_uhset_resize_##T(h, n, vals, val_size)) goto err;                                    \
                                                                                                    \
         for (ulib_uint i = 0; i < n; ++i) {                                                        \
             ulib_uint k;                                                                           \
-            if (uhash_put_##T(h, keys[i], &k) == ULIB_ERR_MEM) goto err;                           \
-            if (vals) h->_vals[k] = vals[i];                                                       \
+            if (ulib_is_err(p_uhset_put_##T(h, keys[i], &k, vals, val_size))) goto err;            \
+            if (!vals) continue;                                                                   \
+            memcpy(p_uhash_val_at(*vals, k, val_size),                                             \
+                   (unsigned char const *)src_vals + ((size_t)i * val_size), val_size);            \
         }                                                                                          \
                                                                                                    \
         return ULIB_OK;                                                                            \
                                                                                                    \
     err:                                                                                           \
-        uhash_deinit_##T(h);                                                                       \
+        uhset_deinit_##T(h);                                                                       \
         return ULIB_ERR_MEM;                                                                       \
     }                                                                                              \
                                                                                                    \
-    static void p_uhash_free_storage_##T(UHash_##T *h) {                                           \
+    static void p_uhset_free_storage_##T(UHSet_##T *h) {                                           \
         ulib_free((void *)h->_keys);                                                               \
-        ulib_free((void *)h->_vals);                                                               \
         ulib_free(h->_flags);                                                                      \
         h->_keys = NULL;                                                                           \
-        h->_vals = NULL;                                                                           \
         h->_flags = NULL;                                                                          \
         h->_exp = 0;                                                                               \
         h->_count = 0;                                                                             \
     }                                                                                              \
                                                                                                    \
-    ATTRS void uhash_deinit_##T(UHash_##T *h) {                                                    \
-        p_uhash_free_storage_##T(h);                                                               \
-        UHash_##T zero = ulib_zero_init;                                                           \
+    ATTRS void uhset_deinit_##T(UHSet_##T *h) {                                                    \
+        p_uhset_free_storage_##T(h);                                                               \
+        UHSet_##T zero = ulib_zero_init;                                                           \
         *h = zero;                                                                                 \
     }                                                                                              \
                                                                                                    \
-    static ulib_ret p_uhash_copy_keys_##T(UHash_##T const *src, UHash_##T *dest) {                 \
+    static ulib_ret p_uhset_copy_keys_##T(UHSet_##T const *src, UHSet_##T *dest) {                 \
         if (!src->_exp) {                                                                          \
-            p_uhash_free_storage_##T(dest);                                                        \
+            p_uhset_free_storage_##T(dest);                                                        \
             return ULIB_OK;                                                                        \
         }                                                                                          \
                                                                                                    \
         ulib_uint const size = p_uhash_size_gt0(src);                                              \
-        ulib_uint const n_flags = p_uhf_size(size);                                                \
-        uint32_t *new_flags = (uint32_t *)ulib_realloc_array(dest->_flags, n_flags);               \
+        size_t const n_flags = p_uhf_size(size);                                                   \
+        size_t *new_flags = (size_t *)ulib_realloc_array(dest->_flags, n_flags);                   \
         if (!new_flags) return ULIB_ERR_MEM;                                                       \
         dest->_flags = new_flags;                                                                  \
                                                                                                    \
-        uh_key *new_keys = (uh_key *)ulib_realloc_array(dest->_keys, size);                        \
+        T *new_keys = (T *)ulib_realloc_array(dest->_keys, size);                                  \
         if (!new_keys) {                                                                           \
             /* The flags may have shrunk below the current size, so the table is emptied. */       \
             dest->_exp = 0;                                                                        \
@@ -475,98 +528,92 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         }                                                                                          \
         dest->_keys = new_keys;                                                                    \
                                                                                                    \
-        p_uhash_copy_items(uint32_t, new_flags, src->_flags, n_flags);                             \
-        p_uhash_copy_items(uh_key, new_keys, src->_keys, size);                                    \
+        p_uhash_copy_items(size_t, new_flags, src->_flags, n_flags);                               \
+        p_uhash_copy_items(T, new_keys, src->_keys, size);                                         \
         dest->_exp = src->_exp;                                                                    \
         dest->_count = src->_count;                                                                \
                                                                                                    \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
-    static void p_uhash_drop_vals_##T(UHash_##T *h) {                                              \
-        ulib_free((void *)h->_vals);                                                               \
-        h->_vals = NULL;                                                                           \
-        h->_is_map = 0;                                                                            \
-    }                                                                                              \
+    ATTRS ulib_ret p_uhset_copy_##T(UHSet_##T const *src, UHSet_##T *dest, void const *src_vals,   \
+                                    void **dest_vals, size_t val_size) {                           \
+        ulib_ret const ret = p_uhset_copy_keys_##T(src, dest);                                     \
+        if (ulib_is_err(ret) || !dest_vals) return ret;                                            \
                                                                                                    \
-    ATTRS ulib_ret uhash_copy_##T(UHash_##T const *src, UHash_##T *dest) {                         \
-        ulib_ret const ret = p_uhash_copy_keys_##T(src, dest);                                     \
-        if (ret != ULIB_OK) return ret;                                                            \
-                                                                                                   \
-        if (!src->_is_map) {                                                                       \
-            p_uhash_drop_vals_##T(dest);                                                           \
+        if (!src->_exp) {                                                                          \
+            p_uhash_free_vals(dest_vals);                                                          \
             return ULIB_OK;                                                                        \
         }                                                                                          \
                                                                                                    \
-        if (src->_exp) {                                                                           \
-            ulib_uint const size = uhash_size_##T(src);                                            \
-            uh_val *new_vals = (uh_val *)ulib_realloc_array(dest->_vals, size);                    \
-            if (!new_vals) {                                                                       \
-                p_uhash_drop_vals_##T(dest);                                                       \
-                return ULIB_ERR_MEM;                                                               \
-            }                                                                                      \
-            p_uhash_copy_items(uh_val, new_vals, src->_vals, size);                                \
-            dest->_vals = new_vals;                                                                \
+        size_t const bytes = (size_t)uhset_size_##T(src) * val_size;                               \
+        void *new_vals = ulib_realloc(*dest_vals, bytes);                                          \
+        if (!new_vals) {                                                                           \
+            /* Keys without values would be inconsistent, so the destination is emptied. */        \
+            p_uhset_free_storage_##T(dest);                                                        \
+            return ULIB_ERR_MEM;                                                                   \
         }                                                                                          \
-                                                                                                   \
-        dest->_is_map = 1;                                                                         \
+        memcpy(new_vals, src_vals, bytes);                                                         \
+        *dest_vals = new_vals;                                                                     \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
-    ATTRS ulib_ret uhash_copy_as_set_##T(UHash_##T const *src, UHash_##T *dest) {                  \
-        ulib_ret const ret = p_uhash_copy_keys_##T(src, dest);                                     \
-        if (ret == ULIB_OK) p_uhash_drop_vals_##T(dest);                                           \
-        return ret;                                                                                \
+    ATTRS ulib_ret uhset_copy_##T(UHSet_##T const *src, UHSet_##T *dest) {                         \
+        return p_uhset_copy_##T(src, dest, NULL, NULL, 0);                                         \
     }                                                                                              \
                                                                                                    \
-    ATTRS void uhash_clear_##T(UHash_##T *h) {                                                     \
+    ATTRS void uhset_clear_##T(UHSet_##T *h) {                                                     \
         if (!h->_count) return;                                                                    \
-        memset(h->_flags, 0, p_uhf_size_from_exp(h->_exp) * sizeof(uint32_t));                     \
+        memset(h->_flags, 0, p_uhf_size_from_exp(h->_exp) * sizeof(size_t));                       \
         h->_count = 0;                                                                             \
     }                                                                                              \
                                                                                                    \
-    ATTRS ulib_uint uhash_get_##T(UHash_##T const *h, uh_key key) {                                \
+    ATTRS ulib_uint uhset_find_##T(UHSet_##T const *h, T key) {                                    \
         if (!h->_exp) return UHASH_INDEX_MISSING;                                                  \
                                                                                                    \
-        ulib_uint const mask = uhash_size_##T(h) - 1;                                              \
+        ulib_uint const mask = uhset_size_##T(h) - 1;                                              \
         ulib_uint i = ulib_hash_fib((ulib_uint)hash_func(key), h->_exp);                           \
                                                                                                    \
         while (p_uhf_is_used(h->_flags, i)) {                                                      \
-            if (p_uhf_is_used(h->_flags, i) && equal_func(h->_keys[i], key)) return i;             \
+            if (equal_func(h->_keys[i], key)) return i;                                            \
             i = (i + 1U) & mask;                                                                   \
         }                                                                                          \
                                                                                                    \
         return UHASH_INDEX_MISSING;                                                                \
     }                                                                                              \
                                                                                                    \
-    static ulib_ret p_uhash_resize_kv_##T(UHash_##T *h, ulib_uint new_size) {                      \
+    static ulib_ret p_uhset_resize_kv_##T(UHSet_##T *h, ulib_uint new_size, void **vals,           \
+                                          size_t val_size) {                                       \
         void *temp = ulib_realloc_array(h->_keys, new_size);                                       \
         if (!temp) return ULIB_ERR_MEM;                                                            \
-        h->_keys = (uh_key *)temp;                                                                 \
-        if (!h->_is_map) return ULIB_OK;                                                           \
-        temp = ulib_realloc_array(h->_vals, new_size);                                             \
+        h->_keys = (T *)temp;                                                                      \
+        if (!vals) return ULIB_OK;                                                                 \
+        size_t const bytes = (size_t)new_size * val_size;                                          \
+        ulib_analyzer_assert(bytes);                                                               \
+        temp = ulib_realloc(*vals, bytes);                                                         \
         if (!temp) return ULIB_ERR_MEM;                                                            \
-        h->_vals = (uh_val *)temp;                                                                 \
+        *vals = temp;                                                                              \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
-    static ulib_ret p_uhash_rehash_##T(UHash_##T *h, ulib_byte new_exp) {                          \
+    static ulib_ret p_uhset_rehash_##T(UHSet_##T *h, ulib_byte new_exp, void *vals,                \
+                                       size_t val_size) {                                          \
         ulib_analyzer_assert(new_exp);                                                             \
         size_t const new_flags_size = p_uhf_size_from_exp(new_exp);                                \
-        uint32_t *new_flags = (uint32_t *)ulib_calloc_array(new_flags, new_flags_size);            \
+        size_t *new_flags = (size_t *)ulib_calloc_array(new_flags, new_flags_size);                \
         if (!new_flags) return ULIB_ERR_MEM;                                                       \
         ulib_uint const mask = p_uhash_size_from_exp(new_exp) - 1;                                 \
-        ulib_uint const cur_size = uhash_size_##T(h);                                              \
+        ulib_uint const cur_size = uhset_size_##T(h);                                              \
                                                                                                    \
         for (ulib_uint j = 0; j < cur_size; ++j) {                                                 \
             if (!p_uhf_is_used(h->_flags, j)) continue;                                            \
                                                                                                    \
-            uh_key key = h->_keys[j];                                                              \
-            uh_val val = { 0 };                                                                    \
-            if (h->_vals) val = h->_vals[j];                                                       \
+            T key = h->_keys[j];                                                                   \
             p_uhf_set_empty(h->_flags, j);                                                         \
                                                                                                    \
-            /* Kick-out process. It is bound to access uninitialized data. */                      \
+            /* Kick-out process. It is bound to access uninitialized data. The value of the */     \
+            /* entry in flight stays in slot j, which nothing else writes until the entry lands.   \
+             */                                                                                    \
             /* NOLINTBEGIN(clang-analyzer-core.uninitialized.Assign) */                            \
             while (true) {                                                                         \
                 ulib_uint i = ulib_hash_fib((ulib_uint)hash_func(key), new_exp);                   \
@@ -575,12 +622,12 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
                 p_uhf_set_used(new_flags, i);                                                      \
                                                                                                    \
                 if (i < cur_size && p_uhf_is_used(h->_flags, i)) {                                 \
-                    ulib_swap(uh_key, key, h->_keys[i]);                                           \
-                    if (h->_vals) ulib_swap(uh_val, val, h->_vals[i]);                             \
+                    ulib_swap(T, key, h->_keys[i]);                                                \
+                    if (vals) p_uhash_val_swap(vals, i, j, val_size);                              \
                     p_uhf_set_empty(h->_flags, i);                                                 \
                 } else {                                                                           \
                     h->_keys[i] = key;                                                             \
-                    if (h->_vals) h->_vals[i] = val;                                               \
+                    if (vals && i != j) p_uhash_val_copy(vals, i, j, val_size);                    \
                     break;                                                                         \
                 }                                                                                  \
             }                                                                                      \
@@ -592,41 +639,47 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
-    ATTRS ulib_ret uhash_resize_##T(UHash_##T *h, ulib_uint new_size) {                            \
+    ATTRS ulib_ret p_uhset_resize_##T(UHSet_##T *h, ulib_uint new_size, void **vals,               \
+                                      size_t val_size) {                                           \
         if (new_size < 4) new_size = 4;                                                            \
         if (new_size > P_UHASH_SIZE_MAX) return ULIB_ERR_MEM;                                      \
-        ulib_byte const new_exp = p_uhash_exp_from_size(new_size);                                 \
+        ulib_byte new_exp = p_uhash_exp_from_size(new_size);                                       \
         new_size = p_uhash_size_from_exp(new_exp);                                                 \
-        if (h->_exp == new_exp || h->_count >= uhash_upper_bound(new_size)) return ULIB_OK;        \
+        while (h->_count >= uhash_upper_bound(new_size)) {                                         \
+            ++new_exp;                                                                             \
+            new_size *= 2U;                                                                        \
+        }                                                                                          \
+        if (h->_exp == new_exp) return ULIB_OK;                                                    \
                                                                                                    \
         bool expand = new_exp > h->_exp;                                                           \
-        if (expand && p_uhash_resize_kv_##T(h, new_size)) return ULIB_ERR_MEM;                     \
-        if (p_uhash_rehash_##T(h, new_exp)) return ULIB_ERR_MEM;                                   \
-        if (!expand) p_uhash_resize_kv_##T(h, new_size);                                           \
+        if (expand && p_uhset_resize_kv_##T(h, new_size, vals, val_size)) return ULIB_ERR_MEM;     \
+        if (p_uhset_rehash_##T(h, new_exp, vals ? *vals : NULL, val_size)) return ULIB_ERR_MEM;    \
+        if (!expand) p_uhset_resize_kv_##T(h, new_size, vals, val_size);                           \
                                                                                                    \
         h->_exp = new_exp;                                                                         \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
-    ULIB_INLINE ulib_ret p_uhash_bookkeeping_##T(UHash_##T *h) {                                   \
-        ulib_uint const size = uhash_size_##T(h);                                                  \
+    ULIB_INLINE ulib_ret p_uhset_bookkeeping_##T(UHSet_##T *h, void **vals, size_t val_size) {     \
+        ulib_uint const size = uhset_size_##T(h);                                                  \
         ulib_uint const upper_bound = uhash_upper_bound(size);                                     \
         if (h->_count < upper_bound) return ULIB_OK;                                               \
-        return uhash_resize_##T(h, size + 1);                                                      \
+        return p_uhset_resize_##T(h, size + 1, vals, val_size);                                    \
     }                                                                                              \
                                                                                                    \
-    ATTRS ulib_ret uhash_put_##T(UHash_##T *h, uh_key key, ulib_uint *idx) {                       \
+    ATTRS ulib_ret p_uhset_put_##T(UHSet_##T *h, T key, ulib_uint *idx, void **vals,               \
+                                   size_t val_size) {                                              \
         ulib_analyzer_assert(h->_flags);                                                           \
         ulib_ret ret;                                                                              \
                                                                                                    \
-        if ((ret = p_uhash_bookkeeping_##T(h))) {                                                  \
+        if ((ret = p_uhset_bookkeeping_##T(h, vals, val_size))) {                                  \
             if (idx) *idx = UHASH_INDEX_MISSING;                                                   \
             return ret;                                                                            \
         }                                                                                          \
                                                                                                    \
         ulib_analyzer_assert(h->_exp);                                                             \
         ret = ULIB_NO;                                                                             \
-        ulib_uint const mask = uhash_size_##T(h) - 1;                                              \
+        ulib_uint const mask = uhset_size_##T(h) - 1;                                              \
         ulib_uint i = ulib_hash_fib((ulib_uint)hash_func(key), h->_exp);                           \
                                                                                                    \
         while (p_uhf_is_used(h->_flags, i)) {                                                      \
@@ -644,16 +697,18 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         return ret;                                                                                \
     }                                                                                              \
                                                                                                    \
-    ATTRS void uhash_delete_##T(UHash_##T *h, ulib_uint k) {                                       \
+    ATTRS void p_uhset_delete_##T(UHSet_##T *h, ulib_uint k, void *vals, size_t val_size) {        \
         if (!p_uhf_is_used(h->_flags, k)) return;                                                  \
-        ulib_uint const mask = uhash_size_##T(h) - 1;                                              \
+        ulib_analyzer_assert(h->_exp);                                                             \
+        ulib_uint const mask = uhset_size_##T(h) - 1;                                              \
                                                                                                    \
-        /* An entry can fill the hole unless its home bucket lies between the two. */              \
+        /* Moves later entries back into the hole (k), skipping any whose home bucket lies after   \
+         * it: lookups start at the home bucket, so they would no longer find the entry. */        \
         for (ulib_uint i = (k + 1U) & mask; p_uhf_is_used(h->_flags, i); i = (i + 1U) & mask) {    \
             ulib_uint const home = ulib_hash_fib((ulib_uint)hash_func(h->_keys[i]), h->_exp);      \
             if (((i - home) & mask) < ((i - k) & mask)) continue;                                  \
             h->_keys[k] = h->_keys[i];                                                             \
-            if (h->_is_map) h->_vals[k] = h->_vals[i];                                             \
+            if (vals) p_uhash_val_copy(vals, k, i, val_size);                                      \
             k = i;                                                                                 \
         }                                                                                          \
                                                                                                    \
@@ -661,856 +716,868 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
         h->_count--;                                                                               \
     }                                                                                              \
                                                                                                    \
-    ATTRS uh_val uhmap_get_##T(UHash_##T const *h, uh_key key, uh_val if_missing) {                \
-        ulib_analyzer_assert(h->_vals);                                                            \
-        ulib_uint k = uhash_get_##T(h, key);                                                       \
-        return k == UHASH_INDEX_MISSING ? if_missing : h->_vals[k];                                \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS ulib_ret uhmap_set_##T(UHash_##T *h, uh_key key, uh_val value, uh_val *existing) {       \
-        ulib_analyzer_assert(h->_vals);                                                            \
-                                                                                                   \
+    ATTRS ulib_ret uhset_insert_##T(UHSet_##T *h, T key, T *existing) {                            \
         ulib_uint k;                                                                               \
-        ulib_ret ret = uhash_put_##T(h, key, &k);                                                  \
-                                                                                                   \
-        if (ret != ULIB_ERR_MEM) {                                                                 \
-            if (ret == ULIB_NO && existing) *existing = h->_vals[k];                               \
-            h->_vals[k] = value;                                                                   \
-        }                                                                                          \
-                                                                                                   \
-        return ret;                                                                                \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS ulib_ret uhmap_add_##T(UHash_##T *h, uh_key key, uh_val value, uh_val *existing) {       \
-        ulib_analyzer_assert(h->_vals);                                                            \
-                                                                                                   \
-        ulib_uint k;                                                                               \
-        ulib_ret ret = uhash_put_##T(h, key, &k);                                                  \
-                                                                                                   \
-        if (ret == ULIB_OK) {                                                                      \
-            h->_vals[k] = value;                                                                   \
-        } else if (ret == ULIB_NO && existing) {                                                   \
-            *existing = h->_vals[k];                                                               \
-        }                                                                                          \
-                                                                                                   \
-        return ret;                                                                                \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS bool uhmap_replace_##T(UHash_##T *h, uh_key key, uh_val value, uh_val *replaced) {       \
-        ulib_analyzer_assert(h->_vals);                                                            \
-        ulib_uint k = uhash_get_##T(h, key);                                                       \
-        if (k == UHASH_INDEX_MISSING) return false;                                                \
-        if (replaced) *replaced = h->_vals[k];                                                     \
-        h->_vals[k] = value;                                                                       \
-        return true;                                                                               \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS bool uhmap_remove_##T(UHash_##T *h, uh_key key, uh_key *r_key, uh_val *r_val) {          \
-        ulib_uint k = uhash_get_##T(h, key);                                                       \
-        if (k == UHASH_INDEX_MISSING) return false;                                                \
-        if (r_key) *r_key = h->_keys[k];                                                           \
-        if (r_val) *r_val = h->_vals[k];                                                           \
-        uhash_delete_##T(h, k);                                                                    \
-        return true;                                                                               \
-    }                                                                                              \
-                                                                                                   \
-    ATTRS ulib_ret uhset_insert_##T(UHash_##T *h, uh_key key, uh_key *existing) {                  \
-        ulib_uint k;                                                                               \
-        ulib_ret ret = uhash_put_##T(h, key, &k);                                                  \
+        ulib_ret ret = uhset_put_##T(h, key, &k);                                                  \
         if (ret == ULIB_NO && existing) *existing = h->_keys[k];                                   \
         return ret;                                                                                \
     }                                                                                              \
                                                                                                    \
-    ATTRS bool uhset_replace_##T(UHash_##T *h, uh_key key, uh_key *replaced) {                     \
-        ulib_uint k = uhash_get_##T(h, key);                                                       \
+    ATTRS bool uhset_replace_##T(UHSet_##T *h, T key, T *replaced) {                               \
+        ulib_uint k = uhset_find_##T(h, key);                                                      \
         if (k == UHASH_INDEX_MISSING) return false;                                                \
         if (replaced) *replaced = h->_keys[k];                                                     \
         h->_keys[k] = key;                                                                         \
         return true;                                                                               \
     }                                                                                              \
                                                                                                    \
-    ATTRS bool uhset_remove_##T(UHash_##T *h, uh_key key, uh_key *removed) {                       \
-        ulib_uint k = uhash_get_##T(h, key);                                                       \
+    ATTRS bool uhset_remove_##T(UHSet_##T *h, T key, T *removed) {                                 \
+        ulib_uint k = uhset_find_##T(h, key);                                                      \
         if (k == UHASH_INDEX_MISSING) return false;                                                \
         if (removed) *removed = h->_keys[k];                                                       \
-        uhash_delete_##T(h, k);                                                                    \
+        uhset_delete_##T(h, k);                                                                    \
         return true;                                                                               \
     }                                                                                              \
                                                                                                    \
-    ATTRS bool uhset_is_superset_##T(UHash_##T const *h1, UHash_##T const *h2) {                   \
-        ulib_uint const h2_size = uhash_size_##T(h2);                                              \
+    ATTRS bool uhset_is_superset_##T(UHSet_##T const *h1, UHSet_##T const *h2) {                   \
+        ulib_uint const h2_size = uhset_size_##T(h2);                                              \
         for (ulib_uint i = 0; i < h2_size; ++i) {                                                  \
-            if (uhash_exists(T, h2, i) &&                                                          \
-                uhash_get_##T(h1, h2->_keys[i]) == UHASH_INDEX_MISSING) {                          \
+            if (uhset_exists_##T(h2, i) &&                                                         \
+                uhset_find_##T(h1, h2->_keys[i]) == UHASH_INDEX_MISSING) {                         \
                 return false;                                                                      \
             }                                                                                      \
         }                                                                                          \
         return true;                                                                               \
     }                                                                                              \
                                                                                                    \
-    ATTRS ulib_ret uhset_union_##T(UHash_##T *h1, UHash_##T const *h2, UHash_##T *added) {         \
-        ulib_uint const h2_size = uhash_size_##T(h2);                                              \
+    ATTRS ulib_ret uhset_union_##T(UHSet_##T *h1, UHSet_##T const *h2, UHSet_##T *added) {         \
+        ulib_uint const h2_size = uhset_size_##T(h2);                                              \
         for (ulib_uint i = 0; i < h2_size; ++i) {                                                  \
-            if (!uhash_exists(T, h2, i)) continue;                                                 \
-            if (uhset_insert_##T(h1, h2->_keys[i], NULL) == ULIB_ERR_MEM ||                        \
-                (added && uhset_insert_##T(added, h2->_keys[i], NULL) == ULIB_ERR_MEM)) {          \
+            if (!uhset_exists_##T(h2, i)) continue;                                                \
+            if (ulib_is_err(uhset_insert_##T(h1, h2->_keys[i], NULL)) ||                           \
+                (added && ulib_is_err(uhset_insert_##T(added, h2->_keys[i], NULL)))) {             \
                 return ULIB_ERR_MEM;                                                               \
             }                                                                                      \
         }                                                                                          \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
-    ATTRS ulib_ret uhset_intersect_##T(UHash_##T *h1, UHash_##T const *h2, UHash_##T *diff) {      \
-        ulib_uint const h1_size = uhash_size_##T(h1);                                              \
+    ATTRS ulib_ret uhset_intersect_##T(UHSet_##T *h1, UHSet_##T const *h2, UHSet_##T *diff) {      \
+        ulib_uint const h1_size = uhset_size_##T(h1);                                              \
         for (ulib_uint i = 0; i < h1_size;) {                                                      \
-            if (!uhash_exists(T, h1, i) || uhash_contains(T, h2, h1->_keys[i])) {                  \
+            if (!uhset_exists_##T(h1, i) || uhset_contains_##T(h2, h1->_keys[i])) {                \
                 ++i;                                                                               \
                 continue;                                                                          \
             }                                                                                      \
-            if (diff && uhset_insert_##T(diff, h1->_keys[i], NULL) == ULIB_ERR_MEM)                \
+            if (diff && ulib_is_err(uhset_insert_##T(diff, h1->_keys[i], NULL)))                   \
                 return ULIB_ERR_MEM;                                                               \
             /* Deleting can move a later entry into slot i, so it is examined again. */            \
-            uhash_delete_##T(h1, i);                                                               \
+            uhset_delete_##T(h1, i);                                                               \
         }                                                                                          \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
-    ATTRS ulib_ret uhset_diff_##T(UHash_##T *h1, UHash_##T const *h2, UHash_##T *inter) {          \
-        ulib_uint const h1_size = uhash_size_##T(h1);                                              \
+    ATTRS ulib_ret uhset_diff_##T(UHSet_##T *h1, UHSet_##T const *h2, UHSet_##T *inter) {          \
+        ulib_uint const h1_size = uhset_size_##T(h1);                                              \
         for (ulib_uint i = 0; i < h1_size;) {                                                      \
-            if (!(uhash_exists(T, h1, i) && uhash_contains(T, h2, h1->_keys[i]))) {                \
+            if (!(uhset_exists_##T(h1, i) && uhset_contains_##T(h2, h1->_keys[i]))) {              \
                 ++i;                                                                               \
                 continue;                                                                          \
             }                                                                                      \
-            if (inter && uhset_insert_##T(inter, h1->_keys[i], NULL) == ULIB_ERR_MEM)              \
+            if (inter && ulib_is_err(uhset_insert_##T(inter, h1->_keys[i], NULL)))                 \
                 return ULIB_ERR_MEM;                                                               \
             /* Deleting can move a later entry into slot i, so it is examined again. */            \
-            uhash_delete_##T(h1, i);                                                               \
+            uhset_delete_##T(h1, i);                                                               \
         }                                                                                          \
         return ULIB_OK;                                                                            \
     }                                                                                              \
                                                                                                    \
-    ATTRS ulib_uint uhset_hash_##T(UHash_##T const *h) {                                           \
+    ATTRS ulib_uint uhset_hash_##T(UHSet_##T const *h) {                                           \
+        ulib_uint const size = uhset_size_##T(h);                                                  \
+        p_uhash_cursor cursor;                                                                     \
+        p_uhash_cursor_init(&cursor, h->_flags, size);                                             \
         ulib_uint hash = 0;                                                                        \
-        ulib_uint const size = uhash_size_##T(h);                                                  \
-        for (ulib_uint i = 0; i < size; ++i) {                                                     \
-            if (uhash_exists(T, h, i)) hash ^= hash_func(h->_keys[i]);                             \
+        ulib_uint i;                                                                               \
+        while (p_uhash_cursor_next(&cursor, h->_flags, size, &i)) {                                \
+            hash += ulib_hash_mix((ulib_uint)hash_func(h->_keys[i]));                              \
         }                                                                                          \
         return hash;                                                                               \
     }                                                                                              \
                                                                                                    \
-    ATTRS uh_key uhset_get_any_##T(UHash_##T const *h, uh_key if_empty) {                          \
-        ulib_uint i = uhash_next_##T(h, 0);                                                        \
-        return i == uhash_size_##T(h) ? if_empty : h->_keys[i];                                    \
+    ATTRS T uhset_get_any_##T(UHSet_##T const *h, T if_empty) {                                    \
+        ulib_uint const size = uhset_size_##T(h);                                                  \
+        p_uhash_cursor cursor;                                                                     \
+        p_uhash_cursor_init(&cursor, h->_flags, size);                                             \
+        ulib_uint i;                                                                               \
+        return p_uhash_cursor_next(&cursor, h->_flags, size, &i) ? h->_keys[i] : if_empty;         \
     }
 
+// Names of generated map functions.
+#define P_UHMAP_FN(f, T, V)                                                                        \
+    ULIB_MACRO_CONCAT(ULIB_MACRO_CONCAT(uhmap_##f##_, T), ULIB_MACRO_CONCAT(_, V))
+#define P_UHMAP_PFN(f, T, V)                                                                       \
+    ULIB_MACRO_CONCAT(ULIB_MACRO_CONCAT(p_uhmap_##f##_, T), ULIB_MACRO_CONCAT(_, V))
+
+/*
+ * Generates a map type and its API on top of an existing hash set type.
+ *
+ * @param T @ctype{symbol} Type of the keys.
+ * @param V @ctype{symbol} Type of the values.
+ */
+#define P_UHMAP_DECL(T, V)                                                                         \
+    typedef struct UHMap_##T##_##V {                                                               \
+        /** @cond */                                                                               \
+        UHSet_##T _set;                                                                            \
+        void *_vals;                                                                               \
+        /** @endcond */                                                                            \
+    } UHMap_##T##_##V;                                                                             \
+                                                                                                   \
+    /** @cond */                                                                                   \
+    typedef struct UHMap_Loop_##T##_##V {                                                          \
+        UHMap_##T##_##V const *_m;                                                                 \
+        T *key;                                                                                    \
+        V *val;                                                                                    \
+        ulib_uint i;                                                                               \
+        ulib_uint _size;                                                                           \
+        p_uhash_cursor _cursor;                                                                    \
+    } UHMap_Loop_##T##_##V;                                                                        \
+                                                                                                   \
+    ULIB_CONST ULIB_INLINE ulib_unused UHMap_##T##_##V p_uhmap_wrap_##T##_##V(UHSet_##T h) {       \
+        UHMap_##T##_##V m;                                                                         \
+        m._set = h;                                                                                \
+        m._vals = NULL;                                                                            \
+        return m;                                                                                  \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused V *p_uhmap_vals_##T##_##V(UHMap_##T##_##V const *m) {        \
+        ulib_analyzer_assert(m->_vals);                                                            \
+        return (V *)m->_vals;                                                                      \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused void uhmap_deinit_##T##_##V(UHMap_##T##_##V *m) {                      \
+        uhset_deinit_##T(&m->_set);                                                                \
+        p_uhash_free_vals(&m->_vals);                                                              \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused UHMap_##T##_##V uhmap_move_##T##_##V(UHMap_##T##_##V *m) {             \
+        UHMap_##T##_##V moved = p_uhmap_wrap_##T##_##V(uhset_move_##T(&m->_set));                  \
+        moved._vals = m->_vals;                                                                    \
+        m->_vals = NULL;                                                                           \
+        return moved;                                                                              \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused ulib_ret uhmap_copy_##T##_##V(UHMap_##T##_##V const *src,              \
+                                                          UHMap_##T##_##V *dest) {                 \
+        return p_uhset_copy_##T(&src->_set, &dest->_set, src->_vals, &dest->_vals, sizeof(V));     \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused ulib_ret uhmap_populate_##T##_##V(UHMap_##T##_##V *m, T const *keys,   \
+                                                              V const *vals, ulib_uint n) {        \
+        return p_uhset_populate_##T(&m->_set, keys, (void const *)vals, n, &m->_vals, sizeof(V));  \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused ulib_ret uhmap_resize_##T##_##V(UHMap_##T##_##V *m, ulib_uint s) {     \
+        return p_uhset_resize_##T(&m->_set, s, &m->_vals, sizeof(V));                              \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused ulib_ret uhmap_shrink_##T##_##V(UHMap_##T##_##V *m) {                  \
+        return uhmap_resize_##T##_##V(m, m->_set._count);                                          \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused ulib_uint uhmap_size_##T##_##V(UHMap_##T##_##V const *m) {   \
+        return uhset_size_##T(&m->_set);                                                           \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused ulib_uint uhmap_count_##T##_##V(UHMap_##T##_##V const *m) {  \
+        return uhset_count_##T(&m->_set);                                                          \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused void uhmap_clear_##T##_##V(UHMap_##T##_##V *m) {                       \
+        uhset_clear_##T(&m->_set);                                                                 \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused bool uhmap_contains_##T##_##V(UHMap_##T##_##V const *m,      \
+                                                                    T key) {                       \
+        return uhset_contains_##T(&m->_set, key);                                                  \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused ulib_uint uhmap_find_##T##_##V(UHMap_##T##_##V const *m,     \
+                                                                     T key) {                      \
+        return uhset_find_##T(&m->_set, key);                                                      \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused V uhmap_get_##T##_##V(UHMap_##T##_##V const *m, T key,       \
+                                                            V if_missing) {                        \
+        ulib_uint const k = uhset_find_##T(&m->_set, key);                                         \
+        return k == UHASH_INDEX_MISSING ? if_missing : p_uhmap_vals_##T##_##V(m)[k];               \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused ulib_ret uhmap_put_##T##_##V(UHMap_##T##_##V *m, T key,                \
+                                                         ulib_uint *idx) {                         \
+        return p_uhset_put_##T(&m->_set, key, idx, &m->_vals, sizeof(V));                          \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused ulib_ret uhmap_set_##T##_##V(UHMap_##T##_##V *m, T key, V value,       \
+                                                         V *existing) {                            \
+        ulib_uint k;                                                                               \
+        ulib_ret const ret = uhmap_put_##T##_##V(m, key, &k);                                      \
+        if (ulib_is_err(ret)) return ret;                                                          \
+        V *vals = p_uhmap_vals_##T##_##V(m);                                                       \
+        if (ret == ULIB_NO && existing) *existing = vals[k];                                       \
+        vals[k] = value;                                                                           \
+        return ret;                                                                                \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused ulib_ret uhmap_add_##T##_##V(UHMap_##T##_##V *m, T key, V value,       \
+                                                         V *existing) {                            \
+        ulib_uint k;                                                                               \
+        ulib_ret const ret = uhmap_put_##T##_##V(m, key, &k);                                      \
+        if (ulib_is_err(ret)) return ret;                                                          \
+        V *vals = p_uhmap_vals_##T##_##V(m);                                                       \
+        if (ret == ULIB_OK) {                                                                      \
+            vals[k] = value;                                                                       \
+        } else if (existing) {                                                                     \
+            *existing = vals[k];                                                                   \
+        }                                                                                          \
+        return ret;                                                                                \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused bool uhmap_replace_##T##_##V(UHMap_##T##_##V *m, T key, V value,       \
+                                                         V *replaced) {                            \
+        ulib_uint const k = uhset_find_##T(&m->_set, key);                                         \
+        if (k == UHASH_INDEX_MISSING) return false;                                                \
+        V *vals = p_uhmap_vals_##T##_##V(m);                                                       \
+        if (replaced) *replaced = vals[k];                                                         \
+        vals[k] = value;                                                                           \
+        return true;                                                                               \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused bool uhmap_remove_##T##_##V(UHMap_##T##_##V *m, T key, T *r_key,       \
+                                                        V *r_val) {                                \
+        ulib_uint const k = uhset_find_##T(&m->_set, key);                                         \
+        if (k == UHASH_INDEX_MISSING) return false;                                                \
+        if (r_key) *r_key = m->_set._keys[k];                                                      \
+        if (r_val) *r_val = p_uhmap_vals_##T##_##V(m)[k];                                          \
+        p_uhset_delete_##T(&m->_set, k, m->_vals, sizeof(V));                                      \
+        return true;                                                                               \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused bool uhmap_exists_##T##_##V(UHMap_##T##_##V const *m,        \
+                                                                  ulib_uint i) {                   \
+        return uhset_exists_##T(&m->_set, i);                                                      \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused T uhmap_key_##T##_##V(UHMap_##T##_##V const *m,              \
+                                                            ulib_uint i) {                         \
+        return uhset_key_##T(&m->_set, i);                                                         \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused ulib_uint uhmap_key_idx_##T##_##V(UHMap_##T##_##V const *m,  \
+                                                                        T const *key) {            \
+        return uhset_key_idx_##T(&m->_set, key);                                                   \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused V uhmap_val_##T##_##V(UHMap_##T##_##V const *m,              \
+                                                            ulib_uint i) {                         \
+        return p_uhmap_vals_##T##_##V(m)[i];                                                       \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused ulib_uint uhmap_val_idx_##T##_##V(UHMap_##T##_##V const *m,  \
+                                                                        V const *val) {            \
+        return (ulib_uint)(val - p_uhmap_vals_##T##_##V(m));                                       \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused void uhmap_set_val_##T##_##V(UHMap_##T##_##V *m, ulib_uint i, V val) { \
+        p_uhmap_vals_##T##_##V(m)[i] = val;                                                        \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused void uhmap_delete_##T##_##V(UHMap_##T##_##V *m, ulib_uint i) {         \
+        p_uhset_delete_##T(&m->_set, i, m->_vals, sizeof(V));                                      \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused ulib_uint uhmap_next_##T##_##V(UHMap_##T##_##V const *m,     \
+                                                                     ulib_uint i) {                \
+        return uhset_next_##T(&m->_set, i);                                                        \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_CONST ULIB_INLINE ulib_unused UHSet_##T const *uhmap_keys_##T##_##V(                      \
+        UHMap_##T##_##V const *m) {                                                                \
+        return &m->_set;                                                                           \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused UIter uhmap_iter_##T##_##V(UHMap_##T##_##V const *m) {       \
+        return uhset_iter_##T(&m->_set);                                                           \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_PURE ULIB_INLINE ulib_unused UHMap_Loop_##T##_##V p_uhmap_loop_##T##_##V(                 \
+        UHMap_##T##_##V const *m) {                                                                \
+        UHMap_Loop_##T##_##V loop = ulib_zero_init;                                                \
+        loop._m = m;                                                                               \
+        loop._size = uhset_size_##T(&m->_set);                                                     \
+        p_uhash_cursor_init(&loop._cursor, m->_set._flags, loop._size);                            \
+        return loop;                                                                               \
+    }                                                                                              \
+                                                                                                   \
+    ULIB_INLINE ulib_unused bool p_uhmap_loop_next_##T##_##V(UHMap_Loop_##T##_##V *loop) {         \
+        UHSet_##T const *h = &loop->_m->_set;                                                      \
+        if (!p_uhash_cursor_next(&loop->_cursor, h->_flags, loop->_size, &loop->i)) return false;  \
+        loop->key = h->_keys + loop->i;                                                            \
+        loop->val = p_uhmap_vals_##T##_##V(loop->_m) + loop->i;                                    \
+        return true;                                                                               \
+    }                                                                                              \
+    /** @endcond */
+
 /**
- * @defgroup UHash_definitions UHash type definitions
+ * @defgroup UHash_types UHash type definitions
  * @{
  */
 
 /**
- * Declares a new hash table type.
+ * Declares a new hash set type.
  *
- * @param T @ctype{symbol} Hash table type.
- * @param uh_key @ctype{type} Type of the keys.
- * @param uh_val @ctype{type} Type of the values.
+ * @note Generated names are built from the element type, so it must be a single identifier: use a
+ *       typedef for any other type, such as @ctype{unsigned int} or @ctype{char *}.
+ *
+ * @param T @ctype{symbol} Type of the elements.
  */
-#define UHASH_DECL(T, uh_key, uh_val)                                                              \
-    P_UHASH_DEF_TYPE(T, uh_key, uh_val)                                                            \
-    P_UHASH_DECL(T, ulib_unused, uh_key, uh_val)                                                   \
-    P_UHASH_DEF_INLINE(T, ulib_unused, uh_key, uh_val)
+#define UHSET_DECL(T)                                                                              \
+    P_UHSET_DEF_TYPE(T)                                                                            \
+    P_UHSET_DECL(T, ulib_unused)                                                                   \
+    P_UHSET_DEF_INLINE(T, ulib_unused)
 
 /**
- * Declares a new hash table type, prepending a specifier to the generated declarations.
+ * Declares a new hash set type, prepending a specifier to the generated declarations.
  *
- * @param T @ctype{symbol} Hash table type.
- * @param uh_key @ctype{type} Type of the keys.
- * @param uh_val @ctype{type} Type of the values.
+ * @param T @ctype{symbol} Type of the elements.
  * @param SPEC @ctype{specifier} Specifier.
  */
-#define UHASH_DECL_SPEC(T, uh_key, uh_val, SPEC)                                                   \
-    P_UHASH_DEF_TYPE(T, uh_key, uh_val)                                                            \
-    P_UHASH_DECL(T, SPEC ulib_unused, uh_key, uh_val)                                              \
-    P_UHASH_DEF_INLINE(T, ulib_unused, uh_key, uh_val)
+#define UHSET_DECL_SPEC(T, SPEC)                                                                   \
+    P_UHSET_DEF_TYPE(T)                                                                            \
+    P_UHSET_DECL(T, SPEC ulib_unused)                                                              \
+    P_UHSET_DEF_INLINE(T, ulib_unused)
 
 /**
- * Declares a new hash table type with per-instance hash and equality functions.
+ * Declares a new hash set type with per-instance hash and equality functions.
  *
- * @param T @ctype{symbol} Hash table type.
- * @param uh_key @ctype{type} Type of the keys.
- * @param uh_val @ctype{type} Type of the values.
+ * @param T @ctype{symbol} Type of the elements.
  */
-#define UHASH_DECL_PI(T, uh_key, uh_val)                                                           \
-    P_UHASH_DEF_TYPE_PI(T, uh_key, uh_val)                                                         \
-    P_UHASH_DECL_PI(T, ulib_unused, uh_key, uh_val)                                                \
-    P_UHASH_DEF_INLINE(T, ulib_unused, uh_key, uh_val)
+#define UHSET_DECL_PI(T)                                                                           \
+    P_UHSET_DEF_TYPE_PI(T)                                                                         \
+    P_UHSET_DECL_PI(T, ulib_unused)                                                                \
+    P_UHSET_DEF_INLINE(T, ulib_unused)
 
 /**
- * Declares a new hash table type with per-instance hash and equality functions,
+ * Declares a new hash set type with per-instance hash and equality functions,
  * prepending a specifier to the generated declarations.
  *
- * @param T @ctype{symbol} Hash table type.
- * @param uh_key @ctype{type} Type of the keys.
- * @param uh_val @ctype{type} Type of the values.
+ * @param T @ctype{symbol} Type of the elements.
  * @param SPEC @ctype{specifier} Specifier.
  */
-#define UHASH_DECL_PI_SPEC(T, uh_key, uh_val, SPEC)                                                \
-    P_UHASH_DEF_TYPE_PI(T, uh_key, uh_val)                                                         \
-    P_UHASH_DECL_PI(T, SPEC ulib_unused, uh_key, uh_val)                                           \
-    P_UHASH_DEF_INLINE(T, ulib_unused, uh_key, uh_val)
+#define UHSET_DECL_PI_SPEC(T, SPEC)                                                                \
+    P_UHSET_DEF_TYPE_PI(T)                                                                         \
+    P_UHSET_DECL_PI(T, SPEC ulib_unused)                                                           \
+    P_UHSET_DEF_INLINE(T, ulib_unused)
 
 /**
- * Implements a previously declared hash table type.
+ * Implements a previously declared hash set type.
  *
- * @param T @ctype{symbol} Hash table type.
- * @param hash_func @ctype{(#UHashKey(T)) -> #ulib_uint} Hash function or expression.
- * @param equal_func @ctype{(#UHashKey(T), #UHashKey(T)) -> bool} Equality function or expression.
+ * @param T @ctype{symbol} Type of the elements.
+ * @param hash_func @ctype{(T) -> #ulib_uint} Hash function or expression.
+ * @param equal_func @ctype{(T, T) -> bool} Equality function or expression.
  */
-#define UHASH_IMPL(T, hash_func, equal_func)                                                       \
-    P_UHASH_IMPL_INIT(T, ulib_unused)                                                              \
-    P_UHASH_IMPL_COMMON(T, ulib_unused, UHashKey(T), UHashVal(T), hash_func, equal_func)
+#define UHSET_IMPL(T, hash_func, equal_func)                                                       \
+    P_UHSET_IMPL_INIT(T, ulib_unused)                                                              \
+    P_UHSET_IMPL_COMMON(T, ulib_unused, hash_func, equal_func)
 
 /**
- * Implements a previously declared hash table type with per-instance hash and equality functions.
+ * Implements a previously declared hash set type with per-instance hash and equality functions.
  *
- * @param T @ctype{symbol} Hash table type.
- * @param default_hfunc @ctype{(#UHashKey(T)) -> #ulib_uint} Hash function.
- * @param default_efunc @ctype{(#UHashKey(T), #UHashKey(T)) -> bool} Equality function.
+ * @param T @ctype{symbol} Type of the elements.
+ * @param default_hfunc @ctype{(T) -> #ulib_uint} Hash function.
+ * @param default_efunc @ctype{(T, T) -> bool} Equality function.
  */
-#define UHASH_IMPL_PI(T, default_hfunc, default_efunc)                                             \
-    P_UHASH_IMPL_INIT_PI(T, ulib_unused, UHashKey(T), default_hfunc, default_efunc)                \
-    P_UHASH_IMPL_COMMON(T, ulib_unused, UHashKey(T), UHashVal(T), h->_hfunc, h->_efunc)
+#define UHSET_IMPL_PI(T, default_hfunc, default_efunc)                                             \
+    P_UHSET_IMPL_INIT_PI(T, ulib_unused, default_hfunc, default_efunc)                             \
+    P_UHSET_IMPL_COMMON(T, ulib_unused, h->_hfunc, h->_efunc)
 
 /**
- * Defines a new static hash table type.
+ * Defines a new static hash set type.
  *
- * @param T @ctype{symbol} Hash table type.
- * @param uh_key @ctype{type} Type of the keys.
- * @param uh_val @ctype{type} Type of the values.
- * @param hash_func @ctype{(#UHashKey(T)) -> #ulib_uint} Hash function or expression.
- * @param equal_func @ctype{(#UHashKey(T), #UHashKey(T)) -> bool} Equality function or expression.
+ * @note Generated names are built from the element type, so it must be a single identifier: use a
+ *       typedef for any other type, such as @ctype{unsigned int} or @ctype{char *}.
+ *
+ * @param T @ctype{symbol} Type of the elements.
+ * @param hash_func @ctype{(T) -> #ulib_uint} Hash function or expression.
+ * @param equal_func @ctype{(T, T) -> bool} Equality function or expression.
  */
-#define UHASH_INIT(T, uh_key, uh_val, hash_func, equal_func)                                       \
-    P_UHASH_DEF_TYPE(T, uh_key, uh_val)                                                            \
-    P_UHASH_DECL(T, ULIB_INLINE ulib_unused, uh_key, uh_val)                                       \
-    P_UHASH_DEF_INLINE(T, ulib_unused, uh_key, uh_val)                                             \
-    P_UHASH_IMPL_INIT(T, ULIB_INLINE ulib_unused)                                                  \
-    P_UHASH_IMPL_COMMON(T, ULIB_INLINE ulib_unused, uh_key, uh_val, hash_func, equal_func)
+#define UHSET_INIT(T, hash_func, equal_func)                                                       \
+    P_UHSET_DEF_TYPE(T)                                                                            \
+    P_UHSET_DECL(T, ULIB_INLINE ulib_unused)                                                       \
+    P_UHSET_DEF_INLINE(T, ulib_unused)                                                             \
+    P_UHSET_IMPL_INIT(T, ULIB_INLINE ulib_unused)                                                  \
+    P_UHSET_IMPL_COMMON(T, ULIB_INLINE ulib_unused, hash_func, equal_func)
 
 /**
- * Defines a new static hash table type with per-instance hash and equality functions.
+ * Defines a new static hash set type with per-instance hash and equality functions.
  *
- * @param T @ctype{symbol} Hash table type.
- * @param uh_key @ctype{type} Type of the keys.
- * @param uh_val @ctype{type} Type of the values.
- * @param default_hfunc @ctype{(#UHashKey(T)) -> #ulib_uint} Hash function.
- * @param default_efunc @ctype{(#UHashKey(T), #UHashKey(T)) -> bool} Equality function.
+ * @param T @ctype{symbol} Type of the elements.
+ * @param default_hfunc @ctype{(T) -> #ulib_uint} Hash function.
+ * @param default_efunc @ctype{(T, T) -> bool} Equality function.
  */
-#define UHASH_INIT_PI(T, uh_key, uh_val, default_hfunc, default_efunc)                             \
-    P_UHASH_DEF_TYPE_PI(T, uh_key, uh_val)                                                         \
-    P_UHASH_DECL_PI(T, ULIB_INLINE ulib_unused, uh_key, uh_val)                                    \
-    P_UHASH_DEF_INLINE(T, ulib_unused, uh_key, uh_val)                                             \
-    P_UHASH_IMPL_INIT_PI(T, ULIB_INLINE ulib_unused, uh_key, default_hfunc, default_efunc)         \
-    P_UHASH_IMPL_COMMON(T, ULIB_INLINE ulib_unused, uh_key, uh_val, h->_hfunc, h->_efunc)
+#define UHSET_INIT_PI(T, default_hfunc, default_efunc)                                             \
+    P_UHSET_DEF_TYPE_PI(T)                                                                         \
+    P_UHSET_DECL_PI(T, ULIB_INLINE ulib_unused)                                                    \
+    P_UHSET_DEF_INLINE(T, ulib_unused)                                                             \
+    P_UHSET_IMPL_INIT_PI(T, ULIB_INLINE ulib_unused, default_hfunc, default_efunc)                 \
+    P_UHSET_IMPL_COMMON(T, ULIB_INLINE ulib_unused, h->_hfunc, h->_efunc)
+
+/**
+ * Defines a new hash map type, built on the hash set type of its keys.
+ *
+ * The set type provides hashing, equality and all of the map's key handling code, and
+ * @func{uhmap_keys} exposes the keys as a set of that type. Builtin set types can be used
+ * directly, other set types must be declared first, via @func{UHSET_DECL} or @func{UHSET_INIT}.
+ * Any number of maps with different value types can be defined for the same set type at
+ * little cost.
+ *
+ * @note Generated names are built from the key and value types, so both must be single
+ *       identifiers: use a typedef for any other type, such as @ctype{unsigned int} or
+ *       @ctype{char *}.
+ *
+ * @note The map API is generated entirely as inline functions, so there is no implementation
+ *       counterpart to this macro.
+ *
+ * @param T @ctype{symbol} Type of the keys.
+ * @param V @ctype{symbol} Type of the values.
+ */
+#define UHMAP_DECL(T, V) P_UHMAP_DECL(T, V)
 
 /// @}
 
 /**
- * @defgroup UHash_common UHash common API
- * @{
- */
-
-/**
- * Populates a hash table with the specified keys and values.
- *
- * @param T Hash table type.
- * @param h Hash table to populate.
- * @param keys Array of keys to insert.
- * @param vals Array of values to insert. Can be NULL if the hash table is a set.
- * @param n Number of elements to insert.
- * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
- *
- * @note This function replaces existing keys and values, though it gives no indication
- *       of which keys and values were replaced. As such, it is best used to populate
- *       an empty hash table.
- * @alias ulib_ret uhash_populate(symbol T, UHash(T) *h, UHashKey(T) const *keys,
- *                                 UHashVal(T) const *vals, ulib_uint n);
- */
-#define uhash_populate(T, h, keys, vals, n) ULIB_MACRO_CONCAT(uhash_populate_, T)(h, keys, vals, n)
-
-/**
- * Deinitializes the specified hash table.
- *
- * @param T Hash table type.
- * @param h Hash table to deinitialize.
- *
- * @alias void uhash_deinit(symbol T, UHash(T) *h);
- */
-#define uhash_deinit(T, h) ULIB_MACRO_CONCAT(uhash_deinit_, T)(h)
-
-/**
- * Invalidates the hash table and returns its storage.
- *
- * @param T Hash table type.
- * @param h Hash table whose storage should be returned.
- * @return Hash table storage.
- *
- * @destructor{uhash_deinit}
- * @alias UHash(T) uhash_move(symbol T, UHash(T) *h);
- */
-#define uhash_move(T, h) ULIB_MACRO_CONCAT(uhash_move_, T)(h)
-
-/**
- * Copies the specified hash table.
- *
- * @param T Hash table type.
- * @param src Hash table to copy.
- * @param dest Hash table to copy into.
- * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
- *
- * @alias ulib_ret uhash_copy(symbol T, UHash(T) const *src, UHash(T) *dest);
- */
-#define uhash_copy(T, src, dest) ULIB_MACRO_CONCAT(uhash_copy_, T)(src, dest)
-
-/**
- * Returns a new hash set obtained by copying the keys of another hash table.
- *
- * @param T Hash table type.
- * @param src Hash table to copy.
- * @param dest Hash table to copy into.
- * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
- *
- * @alias ulib_ret uhash_copy_as_set(symbol T, UHash(T) const *src, UHash(T) *dest);
- */
-#define uhash_copy_as_set(T, src, dest) ULIB_MACRO_CONCAT(uhash_copy_as_set_, T)(src, dest)
-
-/**
- * Resizes the specified hash table.
- *
- * @param T Hash table type.
- * @param h Hash table to resize.
- * @param s Hash table size.
- * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
- *
- * @alias ulib_ret uhash_resize(symbol T, UHash(T) *h, ulib_uint s);
- */
-#define uhash_resize(T, h, s) ULIB_MACRO_CONCAT(uhash_resize_, T)(h, s)
-
-/**
- * Shrinks the specified hash table so that its allocated size
- * is just large enough to hold the elements it currently contains.
- *
- * @param T Hash table type.
- * @param h Hash table to shrink.
- * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
- *
- * @alias ulib_ret uhash_shrink(symbol T, UHash(T) *h);
- */
-#define uhash_shrink(T, h) ULIB_MACRO_CONCAT(uhash_shrink_, T)(h)
-
-/**
- * Checks whether the hash table is a map.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @return True if the hash table is a map, false otherwise.
- *
- * @alias bool uhash_is_map(symbol T, UHash(T) const *h);
- */
-#define uhash_is_map(T, h) ULIB_MACRO_CONCAT(uhash_is_map_, T)(h)
-
-/**
- * Inserts a key into the specified hash table.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k Key to insert.
- * @param[out] i Index of the inserted element.
- * @return @val{ULIB_OK} if the key was inserted, @val{ULIB_NO} if it was already present,
- *         @val{ULIB_ERR_MEM} if memory could not be allocated.
- *
- * @alias ulib_ret uhash_put(symbol T, UHash(T) *h, UHashKey(T) k, ulib_uint *i);
- */
-#define uhash_put(T, h, k, i) ULIB_MACRO_CONCAT(uhash_put_, T)(h, k, i)
-
-/**
- * Retrieves the index of the bucket associated with the specified key.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k Key whose index should be retrieved.
- * @return Index of the key, or @val{UHASH_INDEX_MISSING} if it is absent.
- *
- * @alias ulib_uint uhash_get(symbol T, UHash(T) const *h, UHashKey(T) k);
- */
-#define uhash_get(T, h, k) ULIB_MACRO_CONCAT(uhash_get_, T)(h, k)
-
-/**
- * Deletes the bucket at the specified index.
- *
- * @note Deleting can move other entries to different buckets, invalidating their indices.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k Index of the bucket to delete.
- *
- * @alias void uhash_delete(symbol T, UHash(T) *h, ulib_uint k);
- */
-#define uhash_delete(T, h, k) ULIB_MACRO_CONCAT(uhash_delete_, T)(h, k)
-
-/**
- * Checks whether the hash table contains the specified key.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k Key to test.
- * @return True if the hash table contains the specified key, false otherwise.
- *
- * @alias bool uhash_contains(symbol T, UHash(T) const *h, UHashKey(T) k);
- */
-#define uhash_contains(T, h, k) ULIB_MACRO_CONCAT(uhash_contains_, T)(h, k)
-
-/**
- * Tests whether a bucket contains data.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param i Index of the bucket to test.
- * @return True if the bucket contains data, false otherwise.
- *
- * @alias bool uhash_exists(symbol T, UHash(T) const *h, ulib_uint i);
- */
-#define uhash_exists(T, h, i) ULIB_MACRO_CONCAT(uhash_exists_, T)(h, i)
-
-/**
- * Retrieves the key at the specified index.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param i Index of the bucket whose key should be retrieved.
- * @return Key.
- *
- * @alias UHashKey(T) uhash_key(symbol T, UHash(T) const *h, ulib_uint i);
- */
-#define uhash_key(T, h, i) ULIB_MACRO_CONCAT(uhash_key_, T)(h, i)
-
-/**
- * Returns the index of the specified key pointer.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k Key pointer.
- * @return Index.
- *
- * @note The pointer must point to a valid key in the hash table,
- *       otherwise the behavior is undefined.
- * @alias ulib_uint uhash_key_idx(symbol T, UHash(T) const *h, UHashKey(T) const *k);
- */
-#define uhash_key_idx(T, h, k) ULIB_MACRO_CONCAT(uhash_key_idx_, T)(h, k)
-
-/**
- * Sets the key at the specified index.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param i Index of the bucket whose key should be set.
- * @param k Key.
- *
- * @alias void uhash_set_key(symbol T, UHash(T) *h, ulib_uint i, UHashKey(T) k);
- */
-#define uhash_set_key(T, h, i, k) ULIB_MACRO_CONCAT(uhash_set_key_, T)(h, i, k)
-
-/**
- * Returns the maximum number of elements that can be held by the hash table.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @return Maximum number of elements.
- *
- * @alias ulib_uint uhash_size(symbol T, UHash(T) const *h);
- */
-#define uhash_size(T, h) ULIB_MACRO_CONCAT(uhash_size_, T)(h)
-
-/**
- * Returns the number of elements in the hash table.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @return Number of elements.
- *
- * @alias ulib_uint uhash_count(symbol T, UHash(T) const *h);
- */
-#define uhash_count(T, h) ULIB_MACRO_CONCAT(uhash_count_, T)(h)
-
-/**
- * Resets the specified hash table without deallocating it.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- *
- * @alias void uhash_clear(symbol T, UHash(T) *h);
- */
-#define uhash_clear(T, h) ULIB_MACRO_CONCAT(uhash_clear_, T)(h)
-
-/**
- * Returns the index of the first bucket starting from (and including) `i` which contains data.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param i Index of the bucket to start searching from.
- * @return Index of the first bucket containing data.
- *
- * @alias ulib_uint uhash_next(symbol T, UHash(T) const *h, ulib_uint i);
- */
-#define uhash_next(T, h, i) ULIB_MACRO_CONCAT(uhash_next_, T)(h, i)
-
-/**
- * Returns an iterator over the keys of the specified hash table.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @return Iterator.
- *
- * @destructor{uiter_deinit}
- * @alias UIter uhash_iter(symbol T, UHash(T) const *h);
- */
-#define uhash_iter(T, h) ULIB_MACRO_CONCAT(uhash_iter_, T)(h)
-
-/**
- * Iterates over the entries in the hash table.
- *
- * Usage example:
- * @code
- * uhash_foreach (ulib_int, h, entry) {
- *     ulib_int key = *entry.key;
- *     void *val = *entry.val;
- *     ...
- * }
- * @endcode
- *
- * @param T @ctype{symbol} Hash table type.
- * @param h @ctype{#UHash(T) *} Hash table instance.
- * @param it @ctype{symbol} Name of the variable holding the current index, key and value.
- */
-// clang-format off
-#define uhash_foreach(T, h, it)                                                                    \
-    for (ULIB_MACRO_CONCAT(UHash_Loop_,T) it = ULIB_MACRO_CONCAT(p_uhash_loop_,T)(h);              \
-         ULIB_MACRO_CONCAT(p_uhash_loop_next_,T)(&it); ++it.i)
-// clang-format on
-
-/// @}
-
-/**
- * @defgroup UHash_map UHash map API
- * @{
- */
-
-/**
- * Initializes a new hash map.
- *
- * @param T Hash table type.
- * @return Hash table instance.
- *
- * @destructor{uhash_deinit}
- * @alias UHash(T) uhmap(symbol T);
- */
-#define uhmap(T) ULIB_MACRO_CONCAT(uhmap_, T)()
-
-/**
- * Initializes a new hash map with per-instance hash and equality functions.
- *
- * @param T Hash table type.
- * @param hash_func Hash function pointer.
- * @param equal_func Equality function pointer.
- * @return Hash table instance.
- *
- * @destructor{uhash_deinit}
- * @alias UHash(T) uhmap_pi(symbol T, ulib_uint (*hash_func)(UHashKey(T) key),
- *                          bool (*equal_func)(UHashKey(T) a, UHashKey(T) b));
- */
-#define uhmap_pi(T, hash_func, equal_func) ULIB_MACRO_CONCAT(uhmap_pi_, T)(hash_func, equal_func)
-
-/**
- * Retrieves the value at the specified index.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param i Index of the bucket whose value should be retrieved.
- * @return Value.
- *
- * @note Undefined behavior if used on hash sets.
- * @alias UHashVal(T) uhmap_val(symbol T, UHash(T) const *h, ulib_uint i);
- */
-#define uhmap_val(T, h, i) ULIB_MACRO_CONCAT(uhmap_val_, T)(h, i)
-
-/**
- * Returns the index of the specified value pointer.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param v Value pointer.
- * @return Index.
- *
- * @note The pointer must point to a valid value in the hash table,
- *       otherwise the behavior is undefined.
- * @alias ulib_uint uhmap_val_idx(symbol T, UHash(T) const *h, UHashVal(T) const *v);
- */
-#define uhmap_val_idx(T, h, v) ULIB_MACRO_CONCAT(uhmap_val_idx_, T)(h, v)
-
-/**
- * Sets the value at the specified index.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param i Index of the bucket whose value should be set.
- * @param v Value.
- *
- * @note Undefined behavior if used on hash sets.
- * @alias void uhmap_set_val(symbol T, UHash(T) *h, ulib_uint i, UHashVal(T) v);
- */
-#define uhmap_set_val(T, h, i, v) ULIB_MACRO_CONCAT(uhmap_set_val_, T)(h, i, v)
-
-/**
- * Returns the value associated with the specified key.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k The key.
- * @param m Value to return if the key is missing.
- * @return Value associated with the specified key.
- *
- * @alias UHashVal(T) uhmap_get(symbol T, UHash(T) const *h, UHashKey(T) k, UHashVal(T) m);
- */
-#define uhmap_get(T, h, k, m) ULIB_MACRO_CONCAT(uhmap_get_, T)(h, k, m)
-
-/**
- * Adds a key:value pair to the map, replacing existing values.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k The key.
- * @param v The value.
- * @param[out] e Existing value, only set if the key was already in the map.
- * @return @val{ULIB_OK} if the key was inserted, @val{ULIB_NO} if it was already present,
- *         @val{ULIB_ERR_MEM} if memory could not be allocated.
- *
- * @alias ulib_ret uhmap_set(symbol T, UHash(T) *h, UHashKey(T) k, UHashVal(T) v, UHashVal(T) *e);
- */
-#define uhmap_set(T, h, k, v, e) ULIB_MACRO_CONCAT(uhmap_set_, T)(h, k, v, e)
-
-/**
- * Adds a key:value pair to the map, without replacing existing values.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k The key.
- * @param v The value.
- * @param[out] e Existing value, only set if the key was already in the map.
- * @return @val{ULIB_OK} if the key was inserted, @val{ULIB_NO} if it was already present,
- *         @val{ULIB_ERR_MEM} if memory could not be allocated.
- *
- * @alias ulib_ret uhmap_add(symbol T, UHash(T) *h, UHashKey(T) k, UHashVal(T) v, UHashVal(T) *e);
- */
-#define uhmap_add(T, h, k, v, e) ULIB_MACRO_CONCAT(uhmap_add_, T)(h, k, v, e)
-
-/**
- * Replaces a value in the map, only if its associated key exists.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k The key.
- * @param v The value.
- * @param[out] r Replaced value, only set if key was in the map.
- * @return True if the value was replaced, false otherwise.
- *
- * @alias bool uhmap_replace(symbol T, UHash(T) *h, UHashKey(T) k, UHashVal(T) v, UHashVal(T) *r);
- */
-#define uhmap_replace(T, h, k, v, r) ULIB_MACRO_CONCAT(uhmap_replace_, T)(h, k, v, r)
-
-/**
- * Removes a key:value pair from the map.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k The key.
- * @return True if the key was removed, false otherwise.
- *
- * @alias bool uhmap_remove(symbol T, UHash(T) *h, UHashKey(T) k);
- */
-#define uhmap_remove(T, h, k) ULIB_MACRO_CONCAT(uhmap_remove_, T)(h, k, NULL, NULL)
-
-/**
- * Removes a key:value pair from the map, returning the removed key and value.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param k The key.
- * @param[out] dk Removed key, only set if key was in the map.
- * @param[out] dv Removed value, only set if key was in the map.
- * @return True if the key was present, false otherwise.
- *
- * @alias bool uhmap_pop(symbol T, UHash(T) *h, UHashKey(T) k, UHashKey(T) *dk, UHashVal(T) *dv);
- */
-#define uhmap_pop(T, h, k, dk, dv) ULIB_MACRO_CONCAT(uhmap_remove_, T)(h, k, dk, dv)
-
-/// @}
-
-/**
- * @defgroup UHash_set UHash set API
+ * @defgroup UHSet_api UHSet API
  * @{
  */
 
 /**
  * Initializes a new hash set.
  *
- * @param T Hash table type.
- * @return Hash table instance.
+ * @param T Type of the elements.
+ * @return Hash set instance.
  *
- * @destructor{uhash_deinit}
- * @alias UHash(T) uhset(symbol T);
+ * @destructor{uhset_deinit}
+ * @alias UHSet(T) uhset(symbol T);
  */
 #define uhset(T) ULIB_MACRO_CONCAT(uhset_, T)()
 
 /**
  * Initializes a new hash set with per-instance hash and equality functions.
  *
- * @param T Hash table type.
+ * @param T Type of the elements.
  * @param hash_func Hash function pointer.
  * @param equal_func Equality function pointer.
- * @return Hash table instance.
+ * @return Hash set instance.
  *
- * @destructor{uhash_deinit}
- * @alias UHash(T) uhset_pi(symbol T, ulib_uint (*hash_func)(UHashKey(T) key),
- *                          bool (*equal_func)(UHashKey(T) a, UHashKey(T) b));
+ * @destructor{uhset_deinit}
+ * @alias UHSet(T) uhset_pi(symbol T, ulib_uint (*hash_func)(T key),
+ *                             bool (*equal_func)(T a, T b));
  */
 #define uhset_pi(T, hash_func, equal_func) ULIB_MACRO_CONCAT(uhset_pi_, T)(hash_func, equal_func)
 
 /**
+ * Deinitializes the specified hash set.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set to deinitialize.
+ *
+ * @alias void uhset_deinit(symbol T, UHSet(T) *h);
+ */
+#define uhset_deinit(T, h) ULIB_MACRO_CONCAT(uhset_deinit_, T)(h)
+
+/**
+ * Invalidates the hash set and returns its storage.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set whose storage should be returned.
+ * @return Hash set storage.
+ *
+ * @destructor{uhset_deinit}
+ * @alias UHSet(T) uhset_move(symbol T, UHSet(T) *h);
+ */
+#define uhset_move(T, h) ULIB_MACRO_CONCAT(uhset_move_, T)(h)
+
+/**
+ * Copies the specified hash set.
+ *
+ * @param T Type of the elements.
+ * @param src Hash set to copy.
+ * @param dest Hash set to copy into.
+ * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
+ *
+ * @note To copy the keys of a map into a set, pass @func{uhmap_keys} as `src`.
+ * @alias ulib_ret uhset_copy(symbol T, UHSet(T) const *src, UHSet(T) *dest);
+ */
+#define uhset_copy(T, src, dest) ULIB_MACRO_CONCAT(uhset_copy_, T)(src, dest)
+
+/**
+ * Populates a hash set with the specified elements.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set to populate.
+ * @param keys Array of elements to insert.
+ * @param n Number of elements to insert.
+ * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
+ *
+ * @alias ulib_ret uhset_populate(symbol T, UHSet(T) *h, T const *keys, ulib_uint n);
+ */
+#define uhset_populate(T, h, keys, n)                                                              \
+    ULIB_MACRO_CONCAT(p_uhset_populate_, T)(h, keys, NULL, n, NULL, 0)
+
+/**
+ * Resizes the specified hash set.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set to resize.
+ * @param s Number of buckets, rounded up to a power of two and to fit the current elements.
+ * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
+ *
+ * @alias ulib_ret uhset_resize(symbol T, UHSet(T) *h, ulib_uint s);
+ */
+#define uhset_resize(T, h, s) ULIB_MACRO_CONCAT(uhset_resize_, T)(h, s)
+
+/**
+ * Shrinks the specified hash set so that its allocated size
+ * is just large enough to hold the elements it currently contains.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set to shrink.
+ * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
+ *
+ * @alias ulib_ret uhset_shrink(symbol T, UHSet(T) *h);
+ */
+#define uhset_shrink(T, h) ULIB_MACRO_CONCAT(uhset_shrink_, T)(h)
+
+/**
+ * Returns the number of buckets of the hash set.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @return Number of buckets.
+ *
+ * @alias ulib_uint uhset_size(symbol T, UHSet(T) const *h);
+ */
+#define uhset_size(T, h) ULIB_MACRO_CONCAT(uhset_size_, T)(h)
+
+/**
+ * Returns the number of elements in the hash set.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @return Number of elements.
+ *
+ * @alias ulib_uint uhset_count(symbol T, UHSet(T) const *h);
+ */
+#define uhset_count(T, h) ULIB_MACRO_CONCAT(uhset_count_, T)(h)
+
+/**
+ * Removes all the elements from the hash set without deallocating it.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ *
+ * @alias void uhset_clear(symbol T, UHSet(T) *h);
+ */
+#define uhset_clear(T, h) ULIB_MACRO_CONCAT(uhset_clear_, T)(h)
+
+/**
+ * Checks whether the hash set contains the specified element.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param k Element to test.
+ * @return True if the hash set contains the specified element, false otherwise.
+ *
+ * @alias bool uhset_contains(symbol T, UHSet(T) const *h, T k);
+ */
+#define uhset_contains(T, h, k) ULIB_MACRO_CONCAT(uhset_contains_, T)(h, k)
+
+/**
+ * Retrieves the index of the bucket holding the specified element.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param k Element whose index should be retrieved.
+ * @return Index of the element, or @val{UHASH_INDEX_MISSING} if it is absent.
+ *
+ * @alias ulib_uint uhset_find(symbol T, UHSet(T) const *h, T k);
+ */
+#define uhset_find(T, h, k) ULIB_MACRO_CONCAT(uhset_find_, T)(h, k)
+
+/**
+ * Returns one of the elements in the set.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param d Value returned if the set is empty.
+ * @return One of the elements in the set.
+ *
+ * @alias T uhset_get_any(symbol T, UHSet(T) const *h, T d);
+ */
+#define uhset_get_any(T, h, d) ULIB_MACRO_CONCAT(uhset_get_any_, T)(h, d)
+
+/**
  * Inserts an element in the set.
  *
- * @param T Hash table type.
- * @param h Hash table instance.
+ * @param T Type of the elements.
+ * @param h Hash set instance.
  * @param k Element to insert.
  * @return @val{ULIB_OK} if the element was inserted, @val{ULIB_NO} if it was already present,
  *         @val{ULIB_ERR_MEM} if memory could not be allocated.
  *
- * @alias ulib_ret uhset_insert(symbol T, UHash(T) *h, UHashKey(T) k);
+ * @alias ulib_ret uhset_insert(symbol T, UHSet(T) *h, T k);
  */
 #define uhset_insert(T, h, k) ULIB_MACRO_CONCAT(uhset_insert_, T)(h, k, NULL)
 
 /**
  * Inserts an element in the set, returning the existing element if it was already present.
  *
- * @param T Hash table type.
- * @param h Hash table instance.
+ * @param T Type of the elements.
+ * @param h Hash set instance.
  * @param k Element to insert.
- * @param[out] e Existing element, only set if key was in the set.
+ * @param[out] e Existing element, only set if it was in the set.
  * @return @val{ULIB_OK} if the element was inserted, @val{ULIB_NO} if it was already present,
  *         @val{ULIB_ERR_MEM} if memory could not be allocated.
  *
- * @alias ulib_ret uhset_insert_get_existing(symbol T, UHash(T) *h, UHashKey(T) k, UHashKey(T) *e);
+ * @alias ulib_ret uhset_insert_or_get(symbol T, UHSet(T) *h, T k, T *e);
  */
-#define uhset_insert_get_existing(T, h, k, e) ULIB_MACRO_CONCAT(uhset_insert_, T)(h, k, e)
+#define uhset_insert_or_get(T, h, k, e) ULIB_MACRO_CONCAT(uhset_insert_, T)(h, k, e)
 
 /**
  * Replaces an element in the set, only if it exists.
  *
- * @param T Hash table type.
- * @param h Hash table instance.
+ * @param T Type of the elements.
+ * @param h Hash set instance.
  * @param k Element to replace.
- * @param[out] r Replaced element, only set if key was in the set.
+ * @param[out] r Replaced element, only set if it was in the set.
  * @return True if the element was replaced, false otherwise.
  *
- * @alias bool uhset_replace(symbol T, UHash(T) *h, UHashKey(T) k, UHashKey(T) *r);
+ * @alias bool uhset_replace(symbol T, UHSet(T) *h, T k, T *r);
  */
 #define uhset_replace(T, h, k, r) ULIB_MACRO_CONCAT(uhset_replace_, T)(h, k, r)
 
 /**
  * Removes an element from the set.
  *
- * @param T Hash table type.
- * @param h Hash table instance.
+ * @param T Type of the elements.
+ * @param h Hash set instance.
  * @param k Element to remove.
  * @return True if the element was removed, false otherwise.
  *
- * @alias bool uhset_remove(symbol T, UHash(T) *h, UHashKey(T) k);
+ * @alias bool uhset_remove(symbol T, UHSet(T) *h, T k);
  */
 #define uhset_remove(T, h, k) ULIB_MACRO_CONCAT(uhset_remove_, T)(h, k, NULL)
 
 /**
  * Removes and returns an element from the set.
  *
- * @param T Hash table type.
- * @param h Hash table instance.
+ * @param T Type of the elements.
+ * @param h Hash set instance.
  * @param k Element to remove.
- * @param[out] d Removed element, only set if key was in the set.
+ * @param[out] d Removed element, only set if it was in the set.
  * @return True if the element was removed, false otherwise.
  *
- * @alias bool uhset_pop(symbol T, UHash(T) *h, UHashKey(T) k, UHashKey(T) *d);
+ * @alias bool uhset_pop(symbol T, UHSet(T) *h, T k, T *d);
  */
 #define uhset_pop(T, h, k, d) ULIB_MACRO_CONCAT(uhset_remove_, T)(h, k, d)
 
 /**
+ * Inserts an element into the specified hash set, returning the index of its bucket.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param k Element to insert.
+ * @param[out] i Index of the bucket holding the element.
+ * @return @val{ULIB_OK} if the element was inserted, @val{ULIB_NO} if it was already present,
+ *         @val{ULIB_ERR_MEM} if memory could not be allocated.
+ *
+ * @alias ulib_ret uhset_put(symbol T, UHSet(T) *h, T k, ulib_uint *i);
+ */
+#define uhset_put(T, h, k, i) ULIB_MACRO_CONCAT(uhset_put_, T)(h, k, i)
+
+/**
+ * Tests whether a bucket contains data.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param i Index of the bucket to test.
+ * @return True if the bucket contains data, false otherwise.
+ *
+ * @alias bool uhset_exists(symbol T, UHSet(T) const *h, ulib_uint i);
+ */
+#define uhset_exists(T, h, i) ULIB_MACRO_CONCAT(uhset_exists_, T)(h, i)
+
+/**
+ * Retrieves the element at the specified index.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param i Index of the bucket whose element should be retrieved.
+ * @return Element.
+ *
+ * @alias T uhset_key(symbol T, UHSet(T) const *h, ulib_uint i);
+ */
+#define uhset_key(T, h, i) ULIB_MACRO_CONCAT(uhset_key_, T)(h, i)
+
+/**
+ * Returns the index of the specified element pointer.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param k Element pointer.
+ * @return Index.
+ *
+ * @note The pointer must point to a valid element in the hash set,
+ *       otherwise the behavior is undefined.
+ * @alias ulib_uint uhset_key_idx(symbol T, UHSet(T) const *h, T const *k);
+ */
+#define uhset_key_idx(T, h, k) ULIB_MACRO_CONCAT(uhset_key_idx_, T)(h, k)
+
+/**
+ * Sets the element at the specified index.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param i Index of the bucket whose element should be set.
+ * @param k Element.
+ *
+ * @alias void uhset_set_key(symbol T, UHSet(T) *h, ulib_uint i, T k);
+ */
+#define uhset_set_key(T, h, i, k) ULIB_MACRO_CONCAT(uhset_set_key_, T)(h, i, k)
+
+/**
+ * Deletes the bucket at the specified index.
+ *
+ * @note Deleting can move other elements to different buckets, invalidating their indices.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param i Index of the bucket to delete.
+ *
+ * @alias void uhset_delete(symbol T, UHSet(T) *h, ulib_uint i);
+ */
+#define uhset_delete(T, h, i) ULIB_MACRO_CONCAT(uhset_delete_, T)(h, i)
+
+/**
+ * Returns the index of the first bucket starting from (and including) `i` which contains data.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @param i Index of the bucket to start searching from.
+ * @return Index of the first bucket containing data.
+ *
+ * @alias ulib_uint uhset_next(symbol T, UHSet(T) const *h, ulib_uint i);
+ */
+#define uhset_next(T, h, i) ULIB_MACRO_CONCAT(uhset_next_, T)(h, i)
+
+/**
+ * Returns an iterator over the elements of the specified hash set.
+ *
+ * @param T Type of the elements.
+ * @param h Hash set instance.
+ * @return Iterator.
+ *
+ * @destructor{uiter_deinit}
+ * @note The hash set must not be modified while iterating.
+ * @alias UIter uhset_iter(symbol T, UHSet(T) const *h);
+ */
+#define uhset_iter(T, h) ULIB_MACRO_CONCAT(uhset_iter_, T)(h)
+
+/**
+ * Iterates over the elements of the hash set.
+ *
+ * Usage example:
+ * @code
+ * uhset_foreach (ulib_int, h, it) {
+ *     ulib_int key = *it.key;
+ *     ...
+ * }
+ * @endcode
+ *
+ * @param T @ctype{symbol} Type of the elements.
+ * @param h @ctype{#UHSet(T) *} Hash set instance.
+ * @param it @ctype{symbol} Name of the variable holding the current index and element.
+ *
+ * @note The hash set must not be modified while iterating.
+ */
+// clang-format off
+#define uhset_foreach(T, h, it)                                                                    \
+    for (ULIB_MACRO_CONCAT(UHSet_Loop_,T) it = ULIB_MACRO_CONCAT(p_uhset_loop_,T)(h);           \
+         ULIB_MACRO_CONCAT(p_uhset_loop_next_,T)(&it);)
+// clang-format on
+
+/**
  * Checks whether the set is a superset of another set.
  *
- * @param T Hash table type.
+ * @param T Type of the elements.
  * @param h1 Superset.
  * @param h2 Subset.
  * @return True if the superset relation holds, false otherwise.
  *
- * @alias bool uhset_is_superset(symbol T, UHash(T) const *h1, UHash(T) const *h2);
+ * @alias bool uhset_is_superset(symbol T, UHSet(T) const *h1, UHSet(T) const *h2);
  */
 #define uhset_is_superset(T, h1, h2) ULIB_MACRO_CONCAT(uhset_is_superset_, T)(h1, h2)
 
 /**
  * Performs the union between `h1` and `h2` (`h1 || h2`), mutating `h1`.
  *
- * @param T Hash table type.
+ * @param T Type of the elements.
  * @param h1 Set to mutate, will contain `h1 || h2`.
  * @param h2 Other set.
  * @param[out] added Elements added to `h1` from `h2`. Can be NULL.
  * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
  *
- * @alias ulib_ret uhset_union(symbol T, UHash(T) *h1, UHash(T) const *h2, UHash(T) *added);
+ * @alias ulib_ret uhset_union(symbol T, UHSet(T) *h1, UHSet(T) const *h2,
+ *                             UHSet(T) *added);
  */
 #define uhset_union(T, h1, h2, added) ULIB_MACRO_CONCAT(uhset_union_, T)(h1, h2, added)
 
 /**
  * Performs the intersection between `h1` and `h2` (`h1 && h2`), mutating `h1`.
  *
- * @param T Hash table type.
+ * @param T Type of the elements.
  * @param h1 Set to mutate, will contain `h1 && h2`.
  * @param h2 Other set.
  * @param[out] diff Elements that were in `h1` but not in `h2`. Can be NULL.
  * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
  *
- * @alias ulib_ret uhset_intersect(symbol T, UHash(T) *h1, UHash(T) const *h2, UHash(T) *diff);
+ * @alias ulib_ret uhset_intersect(symbol T, UHSet(T) *h1, UHSet(T) const *h2,
+ *                                 UHSet(T) *diff);
  */
 #define uhset_intersect(T, h1, h2, diff) ULIB_MACRO_CONCAT(uhset_intersect_, T)(h1, h2, diff)
 
 /**
  * Computes the difference between `h1` and `h2` (`h1 - h2`), mutating `h1`.
  *
- * @param T Hash table type.
+ * @param T Type of the elements.
  * @param h1 Set to mutate, will contain `h1 - h2`.
  * @param h2 Other set.
  * @param[out] inter Elements of `h1` that were also in `h2`. Can be NULL.
  * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
  *
- * @alias ulib_ret uhset_diff(symbol T, UHash(T) *h1, UHash(T) const *h2, UHash(T) *inter);
+ * @alias ulib_ret uhset_diff(symbol T, UHSet(T) *h1, UHSet(T) const *h2,
+ *                            UHSet(T) *inter);
  */
 #define uhset_diff(T, h1, h2, inter) ULIB_MACRO_CONCAT(uhset_diff_, T)(h1, h2, inter)
 
 /**
  * Checks whether the set is equal to another set.
  *
- * @param T Hash table type.
+ * @param T Type of the elements.
  * @param h1 LHS of the equality relation.
  * @param h2 RHS of the equality relation.
  * @return True if the equality relation holds, false otherwise.
  *
- * @alias bool uhset_equals(symbol T, UHash(T) const *h1, UHash(T) const *h2);
+ * @alias bool uhset_equals(symbol T, UHSet(T) const *h1, UHSet(T) const *h2);
  */
 #define uhset_equals(T, h1, h2) ULIB_MACRO_CONCAT(uhset_equals_, T)(h1, h2)
 
@@ -1518,25 +1585,459 @@ ULIB_CONST ULIB_INLINE ulib_uint p_uhash_upper_bound_default(ulib_uint buckets) 
  * Computes the hash of the set.
  * The computed hash does not depend on the order of the elements.
  *
- * @param T Hash table type.
- * @param h Hash table instance.
+ * @param T Type of the elements.
+ * @param h Hash set instance.
  * @return Hash of the set.
  *
- * @alias ulib_uint uhset_hash(symbol T, UHash(T) const *h);
+ * @alias ulib_uint uhset_hash(symbol T, UHSet(T) const *h);
  */
 #define uhset_hash(T, h) ULIB_MACRO_CONCAT(uhset_hash_, T)(h)
 
+/// @}
+
 /**
- * Returns one of the elements in the set.
- *
- * @param T Hash table type.
- * @param h Hash table instance.
- * @param m Value returned if the set is empty.
- * @return One of the elements in the set.
- *
- * @alias UHashKey(T) uhset_get_any(symbol T, UHash(T) const *h, UHashKey(T) m);
+ * @defgroup UHMap_api UHMap API
+ * @{
  */
-#define uhset_get_any(T, h, m) ULIB_MACRO_CONCAT(uhset_get_any_, T)(h, m)
+
+/**
+ * Initializes a new hash map.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @return Hash map instance.
+ *
+ * @destructor{uhmap_deinit}
+ * @alias UHMap(T, V) uhmap(symbol T, symbol V);
+ */
+#define uhmap(T, V) P_UHMAP_PFN(wrap, T, V)(ULIB_MACRO_CONCAT(uhset_, T)())
+
+/**
+ * Initializes a new hash map with per-instance hash and equality functions.
+ *
+ * @param T Type of the keys, whose set has per-instance hash and equality functions.
+ * @param V Type of the values.
+ * @param hash_func Hash function pointer.
+ * @param equal_func Equality function pointer.
+ * @return Hash map instance.
+ *
+ * @destructor{uhmap_deinit}
+ * @alias UHMap(T, V) uhmap_pi(symbol T, symbol V, ulib_uint (*hash_func)(T key),
+ *                                bool (*equal_func)(T a, T b));
+ */
+#define uhmap_pi(T, V, hash_func, equal_func)                                                      \
+    P_UHMAP_PFN(wrap, T, V)(ULIB_MACRO_CONCAT(uhset_pi_, T)(hash_func, equal_func))
+
+/**
+ * Deinitializes the specified hash map.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map to deinitialize.
+ *
+ * @alias void uhmap_deinit(symbol T, symbol V, UHMap(T, V) *m);
+ */
+#define uhmap_deinit(T, V, m) P_UHMAP_FN(deinit, T, V)(m)
+
+/**
+ * Invalidates the hash map and returns its storage.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map whose storage should be returned.
+ * @return Hash map storage.
+ *
+ * @destructor{uhmap_deinit}
+ * @alias UHMap(T, V) uhmap_move(symbol T, symbol V, UHMap(T, V) *m);
+ */
+#define uhmap_move(T, V, m) P_UHMAP_FN(move, T, V)(m)
+
+/**
+ * Copies the specified hash map.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param src Hash map to copy.
+ * @param dest Hash map to copy into.
+ * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
+ *
+ * @alias ulib_ret uhmap_copy(symbol T, symbol V, UHMap(T, V) const *src, UHMap(T, V) *dest);
+ */
+#define uhmap_copy(T, V, src, dest) P_UHMAP_FN(copy, T, V)(src, dest)
+
+/**
+ * Populates a hash map with the specified keys and values.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map to populate.
+ * @param keys Array of keys to insert.
+ * @param vals Array of values to insert.
+ * @param n Number of elements to insert.
+ * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
+ *
+ * @note This function replaces existing keys and values, though it gives no indication
+ *       of which keys and values were replaced. As such, it is best used to populate
+ *       an empty hash map.
+ * @alias ulib_ret uhmap_populate(symbol T, symbol V, UHMap(T, V) *m, T const *keys,
+ *                                V const *vals, ulib_uint n);
+ */
+#define uhmap_populate(T, V, m, keys, vals, n) P_UHMAP_FN(populate, T, V)(m, keys, vals, n)
+
+/**
+ * Resizes the specified hash map.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map to resize.
+ * @param s Number of buckets, rounded up to a power of two and to fit the current elements.
+ * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
+ *
+ * @alias ulib_ret uhmap_resize(symbol T, symbol V, UHMap(T, V) *m, ulib_uint s);
+ */
+#define uhmap_resize(T, V, m, s) P_UHMAP_FN(resize, T, V)(m, s)
+
+/**
+ * Shrinks the specified hash map so that its allocated size
+ * is just large enough to hold the elements it currently contains.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map to shrink.
+ * @return @val{ULIB_OK} if the operation succeeded, @val{ULIB_ERR_MEM} on error.
+ *
+ * @alias ulib_ret uhmap_shrink(symbol T, symbol V, UHMap(T, V) *m);
+ */
+#define uhmap_shrink(T, V, m) P_UHMAP_FN(shrink, T, V)(m)
+
+/**
+ * Returns the number of buckets of the hash map.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @return Number of buckets.
+ *
+ * @alias ulib_uint uhmap_size(symbol T, symbol V, UHMap(T, V) const *m);
+ */
+#define uhmap_size(T, V, m) P_UHMAP_FN(size, T, V)(m)
+
+/**
+ * Returns the number of elements in the hash map.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @return Number of elements.
+ *
+ * @alias ulib_uint uhmap_count(symbol T, symbol V, UHMap(T, V) const *m);
+ */
+#define uhmap_count(T, V, m) P_UHMAP_FN(count, T, V)(m)
+
+/**
+ * Removes all the elements from the hash map without deallocating it.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ *
+ * @alias void uhmap_clear(symbol T, symbol V, UHMap(T, V) *m);
+ */
+#define uhmap_clear(T, V, m) P_UHMAP_FN(clear, T, V)(m)
+
+/**
+ * Checks whether the hash map contains the specified key.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key to test.
+ * @return True if the hash map contains the specified key, false otherwise.
+ *
+ * @alias bool uhmap_contains(symbol T, symbol V, UHMap(T, V) const *m, T k);
+ */
+#define uhmap_contains(T, V, m, k) P_UHMAP_FN(contains, T, V)(m, k)
+
+/**
+ * Retrieves the index of the bucket holding the specified key.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key whose index should be retrieved.
+ * @return Index of the key, or @val{UHASH_INDEX_MISSING} if it is absent.
+ *
+ * @alias ulib_uint uhmap_find(symbol T, symbol V, UHMap(T, V) const *m, T k);
+ */
+#define uhmap_find(T, V, m, k) P_UHMAP_FN(find, T, V)(m, k)
+
+/**
+ * Returns the value associated with the specified key.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key.
+ * @param d Value returned if the key is absent.
+ * @return Value associated with the key, or `d` if it is absent.
+ *
+ * @alias V uhmap_get(symbol T, symbol V, UHMap(T, V) const *m, T k, V d);
+ */
+#define uhmap_get(T, V, m, k, d) P_UHMAP_FN(get, T, V)(m, k, d)
+
+/**
+ * Adds a key:value pair to the map, replacing the value if the key is already present.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key.
+ * @param v Value.
+ * @param[out] e Replaced value, only set if the key was already in the map.
+ * @return @val{ULIB_OK} if the key was inserted, @val{ULIB_NO} if it was already present,
+ *         @val{ULIB_ERR_MEM} if memory could not be allocated.
+ *
+ * @alias ulib_ret uhmap_set(symbol T, symbol V, UHMap(T, V) *m, T k, V v, V *e);
+ */
+#define uhmap_set(T, V, m, k, v, e) P_UHMAP_FN(set, T, V)(m, k, v, e)
+
+/**
+ * Adds a key:value pair to the map, only if the key is not already present.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key.
+ * @param v Value.
+ * @param[out] e Existing value, only set if the key was already in the map.
+ * @return @val{ULIB_OK} if the key was inserted, @val{ULIB_NO} if it was already present,
+ *         @val{ULIB_ERR_MEM} if memory could not be allocated.
+ *
+ * @alias ulib_ret uhmap_add(symbol T, symbol V, UHMap(T, V) *m, T k, V v, V *e);
+ */
+#define uhmap_add(T, V, m, k, v, e) P_UHMAP_FN(add, T, V)(m, k, v, e)
+
+/**
+ * Replaces a value in the map, only if its associated key exists.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key.
+ * @param v Value.
+ * @param[out] r Replaced value, only set if the key was in the map.
+ * @return True if the value was replaced, false otherwise.
+ *
+ * @alias bool uhmap_replace(symbol T, symbol V, UHMap(T, V) *m, T k, V v, V *r);
+ */
+#define uhmap_replace(T, V, m, k, v, r) P_UHMAP_FN(replace, T, V)(m, k, v, r)
+
+/**
+ * Removes a key:value pair from the map.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key.
+ * @return True if the key was removed, false otherwise.
+ *
+ * @alias bool uhmap_remove(symbol T, symbol V, UHMap(T, V) *m, T k);
+ */
+#define uhmap_remove(T, V, m, k) P_UHMAP_FN(remove, T, V)(m, k, NULL, NULL)
+
+/**
+ * Removes a key:value pair from the map, returning the removed key and value.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key.
+ * @param[out] dk Removed key, only set if the key was in the map.
+ * @param[out] dv Removed value, only set if the key was in the map.
+ * @return True if the key was removed, false otherwise.
+ *
+ * @alias bool uhmap_pop(symbol T, symbol V, UHMap(T, V) *m, T k, T *dk,
+ *                       V *dv);
+ */
+#define uhmap_pop(T, V, m, k, dk, dv) P_UHMAP_FN(remove, T, V)(m, k, dk, dv)
+
+/**
+ * Inserts a key into the specified hash map, returning the index of its bucket.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key to insert.
+ * @param[out] i Index of the bucket holding the key.
+ * @return @val{ULIB_OK} if the key was inserted, @val{ULIB_NO} if it was already present,
+ *         @val{ULIB_ERR_MEM} if memory could not be allocated.
+ *
+ * @note The value of a newly inserted key is uninitialized: set it via @func{uhmap_set_val}.
+ * @alias ulib_ret uhmap_put(symbol T, symbol V, UHMap(T, V) *m, T k, ulib_uint *i);
+ */
+#define uhmap_put(T, V, m, k, i) P_UHMAP_FN(put, T, V)(m, k, i)
+
+/**
+ * Tests whether a bucket contains data.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param i Index of the bucket to test.
+ * @return True if the bucket contains data, false otherwise.
+ *
+ * @alias bool uhmap_exists(symbol T, symbol V, UHMap(T, V) const *m, ulib_uint i);
+ */
+#define uhmap_exists(T, V, m, i) P_UHMAP_FN(exists, T, V)(m, i)
+
+/**
+ * Retrieves the key at the specified index.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param i Index of the bucket whose key should be retrieved.
+ * @return Key.
+ *
+ * @alias T uhmap_key(symbol T, symbol V, UHMap(T, V) const *m, ulib_uint i);
+ */
+#define uhmap_key(T, V, m, i) P_UHMAP_FN(key, T, V)(m, i)
+
+/**
+ * Returns the index of the specified key pointer.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param k Key pointer.
+ * @return Index.
+ *
+ * @note The pointer must point to a valid key in the hash map,
+ *       otherwise the behavior is undefined.
+ * @alias ulib_uint uhmap_key_idx(symbol T, symbol V, UHMap(T, V) const *m,
+ *                                T const *k);
+ */
+#define uhmap_key_idx(T, V, m, k) P_UHMAP_FN(key_idx, T, V)(m, k)
+
+/**
+ * Retrieves the value at the specified index.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param i Index of the bucket whose value should be retrieved.
+ * @return Value.
+ *
+ * @alias V uhmap_val(symbol T, symbol V, UHMap(T, V) const *m, ulib_uint i);
+ */
+#define uhmap_val(T, V, m, i) P_UHMAP_FN(val, T, V)(m, i)
+
+/**
+ * Returns the index of the specified value pointer.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param v Value pointer.
+ * @return Index.
+ *
+ * @note The pointer must point to a valid value in the hash map,
+ *       otherwise the behavior is undefined.
+ * @alias ulib_uint uhmap_val_idx(symbol T, symbol V, UHMap(T, V) const *m, V const *v);
+ */
+#define uhmap_val_idx(T, V, m, v) P_UHMAP_FN(val_idx, T, V)(m, v)
+
+/**
+ * Sets the value at the specified index.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param i Index of the bucket whose value should be set.
+ * @param v Value.
+ *
+ * @alias void uhmap_set_val(symbol T, symbol V, UHMap(T, V) *m, ulib_uint i, V v);
+ */
+#define uhmap_set_val(T, V, m, i, v) P_UHMAP_FN(set_val, T, V)(m, i, v)
+
+/**
+ * Deletes the bucket at the specified index.
+ *
+ * @note Deleting can move other entries to different buckets, invalidating their indices.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param i Index of the bucket to delete.
+ *
+ * @alias void uhmap_delete(symbol T, symbol V, UHMap(T, V) *m, ulib_uint i);
+ */
+#define uhmap_delete(T, V, m, i) P_UHMAP_FN(delete, T, V)(m, i)
+
+/**
+ * Returns the index of the first bucket starting from (and including) `i` which contains data.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @param i Index of the bucket to start searching from.
+ * @return Index of the first bucket containing data.
+ *
+ * @alias ulib_uint uhmap_next(symbol T, symbol V, UHMap(T, V) const *m, ulib_uint i);
+ */
+#define uhmap_next(T, V, m, i) P_UHMAP_FN(next, T, V)(m, i)
+
+/**
+ * Returns the keys of the hash map, as a hash set.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @return Hash set of the keys, valid until the map is modified.
+ *
+ * @alias UHSet(T) const *uhmap_keys(symbol T, symbol V, UHMap(T, V) const *m);
+ */
+#define uhmap_keys(T, V, m) P_UHMAP_FN(keys, T, V)(m)
+
+/**
+ * Returns an iterator over the keys of the specified hash map.
+ *
+ * @param T Type of the keys.
+ * @param V Type of the values.
+ * @param m Hash map instance.
+ * @return Iterator.
+ *
+ * @destructor{uiter_deinit}
+ * @note The hash map must not be modified while iterating.
+ * @alias UIter uhmap_iter(symbol T, symbol V, UHMap(T, V) const *m);
+ */
+#define uhmap_iter(T, V, m) P_UHMAP_FN(iter, T, V)(m)
+
+/**
+ * Iterates over the entries of the hash map.
+ *
+ * Usage example:
+ * @code
+ * uhmap_foreach (ulib_int, ulib_ptr, m, it) {
+ *     ulib_int key = *it.key;
+ *     void *val = *it.val;
+ *     ...
+ * }
+ * @endcode
+ *
+ * @param T @ctype{symbol} Type of the keys.
+ * @param V @ctype{symbol} Type of the values.
+ * @param m @ctype{#UHMap(T, V) *} Hash map instance.
+ * @param it @ctype{symbol} Name of the variable holding the current index, key and value.
+ *
+ * @note The hash map must not be modified while iterating.
+ */
+// clang-format off
+#define uhmap_foreach(T, V, m, it)                                                                 \
+    for (ULIB_MACRO_CONCAT(UHMap_Loop_, ULIB_MACRO_CONCAT(T, ULIB_MACRO_CONCAT(_, V))) it =     \
+             P_UHMAP_PFN(loop, T, V)(m);                                                           \
+         P_UHMAP_PFN(loop_next, T, V)(&it);)
+// clang-format on
 
 /// @}
 

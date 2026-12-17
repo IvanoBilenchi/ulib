@@ -30,8 +30,11 @@
 
 // NOLINTBEGIN(clang-analyzer-unix.Malloc)
 
-UHASH_INIT(AllocTable, uintptr_t, char *, ulib_hash_ptr, ulib_eq)
-static UHash(AllocTable) *alloc_table = NULL;
+// Maps allocated addresses to where they were allocated.
+typedef char *AllocSite;
+UHSET_INIT(uintptr_t, ulib_hash_ptr, ulib_eq)
+UHMAP_DECL(uintptr_t, AllocSite)
+static UHMap(uintptr_t, AllocSite) *alloc_table = NULL;
 static ULock alloc_lock = ulib_zero_init;
 
 static void alloc_table_add(uintptr_t ptr, char const *file, char const *fn, int line) {
@@ -40,19 +43,19 @@ static void alloc_table_add(uintptr_t ptr, char const *file, char const *fn, int
     size_t buf_size = (size_t)snprintf(NULL, 0, fmt, file, fn, line) + 1;
     char *loc = malloc(buf_size);
     if (loc) snprintf(loc, buf_size, fmt, file, fn, line);
-    ulock_with (&alloc_lock) uhmap_set(AllocTable, alloc_table, ptr, loc, NULL);
+    ulock_with (&alloc_lock) uhmap_set(uintptr_t, AllocSite, alloc_table, ptr, loc, NULL);
 }
 
 static void alloc_table_remove(uintptr_t ptr) {
     if (!alloc_table) return;
     char *buf = NULL;
     bool found = false;
-    ulock_with (&alloc_lock) found = uhmap_pop(AllocTable, alloc_table, ptr, NULL, &buf);
+    ulock_with (&alloc_lock) found = uhmap_pop(uintptr_t, AllocSite, alloc_table, ptr, NULL, &buf);
     if (found) free(buf);
 }
 
 bool uleak_detect_start(void) {
-    UHash(AllocTable) *table = NULL;
+    UHMap(uintptr_t, AllocSite) *table = NULL;
 
     if (!ulib_is_ok(ulock(&alloc_lock))) {
         ulog_error("Could not initialize the allocation table lock");
@@ -64,7 +67,7 @@ bool uleak_detect_start(void) {
         goto err;
     }
 
-    *table = uhmap(AllocTable);
+    *table = uhmap(uintptr_t, AllocSite);
     alloc_table = table;
     ulog_debug("Begin: leak detection");
     return true;
@@ -76,7 +79,7 @@ err:
 }
 
 static bool log_leaks(void) {
-    ulib_uint leaks = uhash_count(AllocTable, alloc_table);
+    ulib_uint leaks = uhmap_count(uintptr_t, AllocSite, alloc_table);
 
     if (!leaks) {
         ulog_debug("Leaks: none");
@@ -87,7 +90,7 @@ static bool log_leaks(void) {
 
     if (utest_all_passed()) {
         unsigned i = 0;
-        uhash_foreach (AllocTable, alloc_table, alloc) {
+        uhmap_foreach(uintptr_t, AllocSite, alloc_table, alloc) {
             ulog_warn("Leak %u: 0x%" PRIxPTR " (%s)", ++i, *alloc.key, *alloc.val);
         }
     } else {
@@ -99,8 +102,8 @@ static bool log_leaks(void) {
 
 bool uleak_detect_end(void) {
     bool no_leaks = log_leaks();
-    uhash_foreach (AllocTable, alloc_table, alloc) free(*alloc.val);
-    uhash_deinit(AllocTable, alloc_table);
+    uhmap_foreach(uintptr_t, AllocSite, alloc_table, alloc) free(*alloc.val);
+    uhmap_deinit(uintptr_t, AllocSite, alloc_table);
     free(alloc_table);
     alloc_table = NULL;
     ulock_deinit(&alloc_lock);

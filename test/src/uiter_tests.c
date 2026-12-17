@@ -74,10 +74,12 @@ void uiter_test_vec(void) {
 }
 
 void uiter_test_hash(void) {
-    UHash(ulib_uint) h = uhmap(ulib_uint);
-    for (unsigned i = 0; i < ITEM_COUNT; ++i) uhmap_set(ulib_uint, &h, (ulib_uint)i, NULL, NULL);
+    UHMap(ulib_uint, ulib_ptr) h = uhmap(ulib_uint, ulib_ptr);
+    for (unsigned i = 0; i < ITEM_COUNT; ++i) {
+        uhmap_set(ulib_uint, ulib_ptr, &h, (ulib_uint)i, NULL, NULL);
+    }
 
-    UIter iter = uhash_iter(ulib_uint, &h);
+    UIter iter = uhmap_iter(ulib_uint, ulib_ptr, &h);
     bool seen[ITEM_COUNT] = { 0 };
     unsigned count = 0;
 
@@ -91,7 +93,7 @@ void uiter_test_hash(void) {
     utest_assert_uint(count, ==, ITEM_COUNT);
     utest_assert_null(uiter_next(&iter));
 
-    uhash_deinit(ulib_uint, &h);
+    uhmap_deinit(ulib_uint, ulib_ptr, &h);
 }
 
 void uiter_test_join(void) {

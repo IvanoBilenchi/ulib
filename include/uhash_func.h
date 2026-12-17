@@ -14,6 +14,7 @@
 
 #include "uattrs.h"
 #include "unumber.h"
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -220,26 +221,9 @@ ulib_uint ulib_hash_djb2_mem(ulib_uint init, void const *buf, size_t size) {
     return init;
 }
 
-// ulib_hash_combine constants.
-#ifdef ULIB_TINY
-
-#define P_UHASH_COMBINE_MAGIC ((ulib_uint)0x9e37U)
-#define P_UHASH_COMBINE_MUL ((ulib_uint)(1U << 3U))
-#define P_UHASH_COMBINE_DIV ((ulib_uint)(1U << 1U))
-
-#elif defined ULIB_HUGE
-
-#define P_UHASH_COMBINE_MAGIC ((ulib_uint)0x9e3779b97f4a7c15LLU)
-#define P_UHASH_COMBINE_MUL ((ulib_uint)(1U << 12U))
-#define P_UHASH_COMBINE_DIV ((ulib_uint)(1U << 4U))
-
-#else
-
-#define P_UHASH_COMBINE_MAGIC ((ulib_uint)0x9e3779b9U)
-#define P_UHASH_COMBINE_MUL ((ulib_uint)(1U << 6U))
-#define P_UHASH_COMBINE_DIV ((ulib_uint)(1U << 2U))
-
-#endif
+// The golden ratio as a fraction of 2^64, truncated to the width of type T.
+#define P_UHASH_GOLDEN(T) ((T)((uint64_t)0x9e3779b97f4a7c15LLU >> (64U - (sizeof(T) * CHAR_BIT))))
+#define P_UHASH_MIX_DIV ((ulib_uint)((uint64_t)1U << (sizeof(ulib_uint) * CHAR_BIT / 2U)))
 
 /**
  * Combines two hashes.
@@ -247,25 +231,47 @@ ulib_uint ulib_hash_djb2_mem(ulib_uint init, void const *buf, size_t size) {
  * @param h1 First hash.
  * @param h2 Second hash.
  * @return Combined hash.
+ *
+ * @note The result is not mixed, as hash sets mix hashes via @func{ulib_hash_fib}, so it is
+ *       unsuitable for tables that mask off the low bits of a hash.
  */
 ULIB_CONST
 ULIB_INLINE
 ulib_uint ulib_hash_combine(ulib_uint h1, ulib_uint h2) {
-    ulib_uint h = h1 ^ h2;
-    h += P_UHASH_COMBINE_MAGIC;
-    h1 *= P_UHASH_COMBINE_MUL;
-    h += h1;
-    h2 /= P_UHASH_COMBINE_DIV;
-    h += h2;
+    h1 *= P_UHASH_GOLDEN(ulib_uint);
+    h1 += h2;
+    return h1;
+}
+
+/**
+ * Scrambles a hash.
+ *
+ * Unordered collections can be hashed by summing the mixed hashes of their elements: unlike
+ * combining them via @func{ulib_hash_combine}, the result does not depend on their order, and
+ * unlike summing unmixed hashes, it does not collide whenever those sums do.
+ *
+ * @param h Hash.
+ * @return Mixed hash.
+ */
+ULIB_CONST
+ULIB_INLINE
+ulib_uint ulib_hash_mix(ulib_uint h) {
+    // The offset keeps zero from mapping to zero. One round would be too weak for sums.
+    h += P_UHASH_GOLDEN(ulib_uint);
+    h ^= h / P_UHASH_MIX_DIV;
+    h *= P_UHASH_GOLDEN(ulib_uint);
+    h ^= h / P_UHASH_MIX_DIV;
+    h *= P_UHASH_GOLDEN(ulib_uint);
+    h ^= h / P_UHASH_MIX_DIV;
     return h;
 }
 
-// ulib_hash_fib constants.
+// ulib_hash_fib multiplies in a machine word, which may be wider than ulib_uint.
 #if defined ULIB_HUGE || UINTPTR_MAX > UINT32_MAX
-#define P_UHASH_FIB_MUL ((uint64_t)0x9e3779b97f4a7c15LLU)
+#define P_UHASH_FIB_WORD uint64_t
 #define P_UHASH_FIB_BITS 64U
 #else
-#define P_UHASH_FIB_MUL ((uint32_t)0x9e3779b9U)
+#define P_UHASH_FIB_WORD uint32_t
 #define P_UHASH_FIB_BITS 32U
 #endif
 
@@ -283,7 +289,7 @@ ulib_uint ulib_hash_combine(ulib_uint h1, ulib_uint h2) {
 ULIB_CONST
 ULIB_INLINE
 ulib_uint ulib_hash_fib(ulib_uint hash, ulib_byte bits) {
-    return (ulib_uint)((hash * P_UHASH_FIB_MUL) >> (P_UHASH_FIB_BITS - bits));
+    return (ulib_uint)((hash * P_UHASH_GOLDEN(P_UHASH_FIB_WORD)) >> (P_UHASH_FIB_BITS - bits));
 }
 
 /// @}

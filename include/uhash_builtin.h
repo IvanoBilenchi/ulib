@@ -26,32 +26,60 @@ ULIB_BEGIN_DECLS
  */
 
 /**
- * @type{UHash(T)} with @type{ulib_int} keys and @type{ulib_ptr} values.
+ * @type{UHSet(T)} with @type{ulib_int} keys.
  *
- * @alias typedef struct UHash(ulib_int) UHash(ulib_int);
+ * @alias typedef struct UHSet(ulib_int) UHSet(ulib_int);
  */
-UHASH_DECL_SPEC(ulib_int, ulib_int, ulib_ptr, ULIB_API)
+UHSET_DECL_SPEC(ulib_int, ULIB_API)
 
 /**
- * @type{UHash(T)} with @type{ulib_uint} keys and @type{ulib_ptr} values.
+ * @type{UHMap(T, V)} with @type{ulib_int} keys and @type{ulib_ptr} values.
  *
- * @alias typedef struct UHash(ulib_uint) UHash(ulib_uint);
+ * @alias typedef struct UHMap(ulib_int, ulib_ptr) UHMap(ulib_int, ulib_ptr);
  */
-UHASH_DECL_SPEC(ulib_uint, ulib_uint, ulib_ptr, ULIB_API)
+UHMAP_DECL(ulib_int, ulib_ptr)
 
 /**
- * @type{UHash(T)} with @type{ulib_ptr} keys and @type{ulib_ptr} values.
+ * @type{UHSet(T)} with @type{ulib_uint} keys.
  *
- * @alias typedef struct UHash(ulib_ptr) UHash(ulib_ptr);
+ * @alias typedef struct UHSet(ulib_uint) UHSet(ulib_uint);
  */
-UHASH_DECL_SPEC(ulib_ptr, ulib_ptr, ulib_ptr, ULIB_API)
+UHSET_DECL_SPEC(ulib_uint, ULIB_API)
 
 /**
- * @type{UHash(T)} with @type{UString} keys and @type{ulib_ptr} values.
+ * @type{UHMap(T, V)} with @type{ulib_uint} keys and @type{ulib_ptr} values.
  *
- * @alias typedef struct UHash(UString) UHash(UString);
+ * @alias typedef struct UHMap(ulib_uint, ulib_ptr) UHMap(ulib_uint, ulib_ptr);
  */
-UHASH_DECL_SPEC(UString, UString, ulib_ptr, ULIB_API)
+UHMAP_DECL(ulib_uint, ulib_ptr)
+
+/**
+ * @type{UHSet(T)} with @type{ulib_ptr} keys.
+ *
+ * @alias typedef struct UHSet(ulib_ptr) UHSet(ulib_ptr);
+ */
+UHSET_DECL_SPEC(ulib_ptr, ULIB_API)
+
+/**
+ * @type{UHMap(T, V)} with @type{ulib_ptr} keys and @type{ulib_ptr} values.
+ *
+ * @alias typedef struct UHMap(ulib_ptr, ulib_ptr) UHMap(ulib_ptr, ulib_ptr);
+ */
+UHMAP_DECL(ulib_ptr, ulib_ptr)
+
+/**
+ * @type{UHSet(T)} with @type{UString} keys.
+ *
+ * @alias typedef struct UHSet(UString) UHSet(UString);
+ */
+UHSET_DECL_SPEC(UString, ULIB_API)
+
+/**
+ * @type{UHMap(T, V)} with @type{UString} keys and @type{ulib_ptr} values.
+ *
+ * @alias typedef struct UHMap(UString, ulib_ptr) UHMap(UString, ulib_ptr);
+ */
+UHMAP_DECL(UString, ulib_ptr)
 
 /// @}
 

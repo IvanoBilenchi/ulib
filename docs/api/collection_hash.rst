@@ -6,18 +6,14 @@ Types
 =====
 
 .. rst-class:: type-placeholder
-.. doxygentypedef:: UHash_T
-.. doxygendefine:: UHash
+.. doxygentypedef:: UHSet_T
+.. doxygendefine:: UHSet
 
 .. rst-class:: type-placeholder
-.. doxygentypedef:: uhash_T_key
-.. doxygendefine:: UHashKey
+.. doxygentypedef:: UHMap_T_V
+.. doxygendefine:: UHMap
 
-.. rst-class:: type-placeholder
-.. doxygentypedef:: uhash_T_val
-.. doxygendefine:: UHashVal
-
-.. doxygendefine:: uhash_decl
+.. doxygendefine:: uhset_decl
 
 Builtin types
 =============
@@ -40,23 +36,17 @@ Hash functions
 Defining new hash table types
 =============================
 
-.. doxygengroup:: UHash_definitions
-   :content-only:
-
-Common hash table operations
-============================
-
-.. doxygengroup:: UHash_common
-   :content-only:
-
-Hash maps
-=========
-
-.. doxygengroup:: UHash_map
+.. doxygengroup:: UHash_types
    :content-only:
 
 Hash sets
 =========
 
-.. doxygengroup:: UHash_set
+.. doxygengroup:: UHSet_api
+   :content-only:
+
+Hash maps
+=========
+
+.. doxygengroup:: UHMap_api
    :content-only:

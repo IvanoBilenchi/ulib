@@ -151,33 +151,32 @@ UIter uiter_enum(size_t count, void const **elems) {
 
 // MARK: - Hash table
 
-P_UHASH_DEF_TYPE(IterHashData, ulib_byte, ulib_byte)
+P_UHSET_DEF_TYPE(ulib_byte)
 
 struct HashData {
-    UHash(IterHashData) *h;
+    UHSet(ulib_byte) * h;
     size_t key_size;
-    ulib_uint size;
-    ulib_uint cur;
+    p_uhash_cursor cursor;
 };
+
+ulib_static_assert(sizeof(struct HashData) <= P_UITER_INLINE_SIZE,
+                   "Hash iterator state must fit the inline buffer");
 
 static void *hash_next(UIter *self) {
     struct HashData *d = inline_data(self);
-    for (; d->cur < d->size && !p_uhf_is_used(d->h->_flags, d->cur); ++d->cur);
-    if (d->cur >= d->size) return NULL;
-    void *elem = d->h->_keys + (d->cur * d->key_size);
-    d->cur++;
-    return elem;
+    ulib_uint i;
+    if (!p_uhash_cursor_next(&d->cursor, d->h->_flags, p_uhash_size_gt0(d->h), &i)) return NULL;
+    return d->h->_keys + (i * d->key_size);
 }
 
 UIter p_uiter_hash(void *h, ulib_uint size, size_t key_size) {
     if (!(h && size && key_size)) return uiter_empty();
     UIter iter = { ._data_type = P_UITER_DATA_INLINE, ._next = hash_next };
     struct HashData *d = inline_data(&iter);
-    *d = (struct HashData){
-        .h = h,
-        .key_size = key_size,
-        .size = size,
-    };
+    UHSet(ulib_byte) *set = h;
+    d->h = set;
+    d->key_size = key_size;
+    p_uhash_cursor_init(&d->cursor, set->_flags, size);
     return iter;
 }
 

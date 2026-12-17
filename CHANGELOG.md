@@ -24,6 +24,7 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `utime_stamp` and `utime_stamp_from`.
 - `UTIME_NS_MAX`, `UTIME_NS_PER_{US,MS,S,MINUTE,HOUR,DAY}`.
 - `ulib_hash_fib`, mapping a hash to a power of two range via Fibonacci hashing.
+- `ulib_hash_mix`, for hashing unordered collections by summing mixed element hashes.
 
 ### Changed
 - `ULIB_WARNING`, `ULIB_ERROR` and `ULIB_DEPRECATED` now take their message as a string literal.
@@ -45,14 +46,24 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `UHash` maps hashes to buckets via Fibonacci hashing, so keys differing only in their high bits
   (e.g. strided integers or aligned pointers) no longer collide. This changes iteration order.
 - `UHash` now uses linear probing and deletes entries by shifting back the ones that follow,
-  rather than leaving markers. `uhash_delete` can therefore move other entries, invalidating
+  rather than leaving markers. Deleting can therefore move other entries, invalidating
   their indices.
+- `UHash` is split into hash sets (`UHSet(T)`, defined via `UHSET_DECL`/`UHSET_IMPL`/`UHSET_INIT`)
+  and hash maps (`UHMap(T, V)`, defined via `UHMAP_DECL`), which reuse their key's set code.
+- Renamed `uhash_*` to `uhset_*`/`uhmap_*`, `uhash_get` to `uhset_find`/`uhmap_find`, and
+  `uhset_insert_get_existing` to `uhset_insert_or_get`.
+- Hash table iteration is up to several times faster. Tables must not be modified while iterated.
+- `uhset_hash` now mixes key hashes, reducing collisions between sets.
+- `ulib_hash_combine` no longer collides for small or aligned hashes, such as those of integers.
 
 ### Removed
 - `ULIB_LITTLE_ENDIAN`, superseded by `ULIB_CPU_BYTE_ORDER`.
 - `ulog_ns`, superseded by `ulog_perf` and `ulog_perf_data_span`.
 - `ulib_float_prev` and `ulib_float_next` (use standard `<tgmath.h>` functions).
 - `ulib_hash_alloc_ptr` (use `ulib_hash_ptr`, as `UHash` no longer needs alignment stripped).
+- `UHash(T)`, `UHashKey`, `UHashVal`, `UHASH_VAL_IGNORE` and the `UHASH_*` definition macros,
+  superseded by `UHSet(T)` and `UHMap(T, V)`.
+- `uhash_is_map` and `uhash_copy_as_set` (use `uhset_copy` with `uhmap_keys`).
 - All deprecated APIs.
 
 ### Fixed
@@ -67,6 +78,8 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ulib_hash_int64` ignoring the upper 32 bits of the key.
 - `uhash_copy_as_set` leaving a former map's values behind, which overflowed once the table grew.
 - Copying an empty table resetting the destination's per-instance hash and equality functions.
+- Shrinking or resizing a hash table doing nothing whenever the requested size was too small
+  for its elements, rather than picking the smallest size that fits them.
 - `uistream_read_all` and `uostream_write_all` mishandling partial reads and writes.
 - Formatted writes to buffered output streams using the wrong stream context.
 - `utime_add` with `UTIME_MONTHS` rolling over the year incorrectly.
