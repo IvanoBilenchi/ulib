@@ -223,10 +223,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     }                                                                                              \
                                                                                                    \
     ATTRS ULIB_CONST ULIB_INLINE UVec(T) uvec_wrap_##T(T *array, ulib_uint count) {                \
-        UVec(T) vec = uvec(T);                                                                     \
+        UVec(T) vec = uvec_assign(T, array, count);                                                \
         p_uvec_exp_set(T, &vec, P_UVEC_EXP_WRAPPED);                                               \
-        vec._l._data = array;                                                                      \
-        vec._l._count = count;                                                                     \
         return vec;                                                                                \
     }                                                                                              \
                                                                                                    \
@@ -708,6 +706,29 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     }
 
 /*
+ * Generates a 'uvec_equals' definition, given an inline function that compares the elements
+ * of two non-empty arrays of the same length.
+ *
+ * @param T @ctype{symbol} Vector type.
+ * @param ATTRS @ctype{attributes} Attributes of the definitions.
+ * @param items_equal @ctype{(T const *, T const *, ulib_uint) -> bool} Element comparison.
+ */
+#define P_UVEC_IMPL_EQUALS(T, ATTRS, items_equal)                                                  \
+                                                                                                   \
+    ATTRS bool uvec_equals_##T(UVec(T) const *vec, UVec(T) const *other) {                         \
+        if (vec == other) return true;                                                             \
+        ulib_uint const count = uvec_count(T, vec);                                                \
+        if (count != uvec_count(T, other)) return false;                                           \
+        if (!count) return true;                                                                   \
+                                                                                                   \
+        T *data = uvec_data(T, vec);                                                               \
+        T *o_data = uvec_data(T, other);                                                           \
+        ulib_analyzer_assert(count <= uvec_size(T, vec));                                          \
+        ulib_analyzer_assert(count <= uvec_size(T, other));                                        \
+        return items_equal(data, o_data, count);                                                   \
+    }
+
+/*
  * Generates a 'uvec_equals' definition based on the specified equality function.
  *
  * @param T @ctype{symbol} Vector type.
@@ -716,24 +737,14 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  */
 #define P_UVEC_IMPL_EQUATABLE_FUNC(T, ATTRS, equal_func)                                           \
                                                                                                    \
-    ATTRS bool uvec_equals_##T(UVec(T) const *vec, UVec(T) const *other) {                         \
-        if (vec == other) return true;                                                             \
-        ulib_uint const count = uvec_count(T, vec);                                                \
-        ulib_uint const ocount = uvec_count(T, other);                                             \
-        if (count != ocount) return false;                                                         \
-        if (!count) return true;                                                                   \
-                                                                                                   \
-        T *data = uvec_data(T, vec);                                                               \
-        T *o_data = uvec_data(T, other);                                                           \
-        ulib_analyzer_assert(count <= uvec_size(T, vec));                                          \
-        ulib_analyzer_assert(count <= uvec_size(T, other));                                        \
-                                                                                                   \
+    ULIB_INLINE bool p_uvec_items_equal_##T(T const *a, T const *b, ulib_uint count) {             \
         for (ulib_uint i = 0; i < count; ++i) {                                                    \
-            if (!equal_func(data[i], o_data[i])) return false;                                     \
+            if (!equal_func(a[i], b[i])) return false;                                             \
         }                                                                                          \
-                                                                                                   \
         return true;                                                                               \
-    }
+    }                                                                                              \
+                                                                                                   \
+    P_UVEC_IMPL_EQUALS(T, ATTRS, p_uvec_items_equal_##T)
 
 /*
  * Generates a 'uvec_equals' definition for vectors whose elements
@@ -744,16 +755,11 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  */
 #define P_UVEC_IMPL_EQUATABLE_IDENTITY(T, ATTRS)                                                   \
                                                                                                    \
-    ATTRS bool uvec_equals_##T(UVec(T) const *vec, UVec(T) const *other) {                         \
-        if (vec == other) return true;                                                             \
-        ulib_uint const count = uvec_count(T, vec);                                                \
-        ulib_uint const ocount = uvec_count(T, other);                                             \
-        if (count != ocount) return false;                                                         \
-        if (!count) return true;                                                                   \
-        T *data = uvec_data(T, vec);                                                               \
-        T *o_data = uvec_data(T, other);                                                           \
-        return *data == *o_data && p_uvec_compare_items(T, data, o_data, count) == 0;              \
-    }
+    ULIB_INLINE bool p_uvec_items_equal_##T(T const *a, T const *b, ulib_uint count) {             \
+        return *a == *b && p_uvec_compare_items(T, a, b, count) == 0;                              \
+    }                                                                                              \
+                                                                                                   \
+    P_UVEC_IMPL_EQUALS(T, ATTRS, p_uvec_items_equal_##T)
 
 /*
  * Generates function definitions for the specified equatable vector type.
@@ -1069,8 +1075,79 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     P_UVEC_IMPL_HEAPQ_TYPE(T, ATTRS, max, p_uvec_inv_##compare_func##_##T)                         \
     P_UVEC_IMPL_HEAPQ_TYPE(T, ATTRS, min, compare_func)
 
+/*
+ * Declares a vector type.
+ *
+ * @param T @ctype{symbol} Vector type.
+ * @param ATTRS @ctype{attributes} Attributes of the declarations.
+ */
+#define P_UVEC_DECL_ALL(T, ATTRS)                                                                  \
+    P_UVEC_DEF_TYPE(T)                                                                             \
+    P_UVEC_DECL(T, ATTRS)                                                                          \
+    P_UVEC_DEF_INLINE(T, ulib_unused)
+
+/*
+ * Declares an equatable vector type.
+ *
+ * @param T @ctype{symbol} Vector type.
+ * @param ATTRS @ctype{attributes} Attributes of the declarations.
+ */
+#define P_UVEC_DECL_ALL_EQUATABLE(T, ATTRS)                                                        \
+    P_UVEC_DECL_ALL(T, ATTRS)                                                                      \
+    P_UVEC_DECL_EQUATABLE(T, ATTRS)                                                                \
+    P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)
+
+/*
+ * Declares a comparable vector type.
+ *
+ * @param T @ctype{symbol} Vector type.
+ * @param ATTRS @ctype{attributes} Attributes of the declarations.
+ */
+#define P_UVEC_DECL_ALL_COMPARABLE(T, ATTRS)                                                       \
+    P_UVEC_DECL_ALL_EQUATABLE(T, ATTRS)                                                            \
+    P_UVEC_DECL_COMPARABLE(T, ATTRS)                                                               \
+    P_UVEC_DECL_HEAPQ(T, ATTRS)                                                                    \
+    P_UVEC_DEF_INLINE_COMPARABLE(T, ulib_unused)
+
+/*
+ * Implements an equatable vector type.
+ *
+ * @param T @ctype{symbol} Vector type.
+ * @param ATTRS @ctype{attributes} Attributes of the definitions.
+ * @param equal_func @ctype{(T, T) -> bool} Equality function.
+ */
+#define P_UVEC_IMPL_ALL_EQUATABLE(T, ATTRS, equal_func)                                            \
+    P_UVEC_IMPL(T, ATTRS)                                                                          \
+    P_UVEC_IMPL_EQUATABLE(T, ATTRS, equal_func)
+
+/*
+ * Implements a comparable vector type.
+ *
+ * @param T @ctype{symbol} Vector type.
+ * @param ATTRS @ctype{attributes} Attributes of the definitions.
+ * @param equal_func @ctype{(T, T) -> bool} Equality function.
+ * @param compare_func @ctype{(T, T) -> bool} Comparison function (a < b).
+ */
+#define P_UVEC_IMPL_ALL_COMPARABLE(T, ATTRS, equal_func, compare_func)                             \
+    P_UVEC_IMPL_ALL_EQUATABLE(T, ATTRS, equal_func)                                                \
+    P_UVEC_IMPL_HEAPQ(T, ATTRS, compare_func)                                                      \
+    P_UVEC_IMPL_COMPARABLE(T, ATTRS, equal_func, compare_func)
+
+/*
+ * Implements a comparable vector type whose elements can be checked for equality via `==`
+ * and compared via `<`.
+ *
+ * @param T @ctype{symbol} Vector type.
+ * @param ATTRS @ctype{attributes} Attributes of the definitions.
+ */
+#define P_UVEC_IMPL_ALL_IDENTIFIABLE(T, ATTRS)                                                     \
+    P_UVEC_IMPL(T, ATTRS)                                                                          \
+    P_UVEC_IMPL_IDENTIFIABLE(T, ATTRS)                                                             \
+    P_UVEC_IMPL_HEAPQ(T, ATTRS, ulib_lt)                                                           \
+    P_UVEC_IMPL_COMPARABLE(T, ATTRS, ulib_eq, ulib_lt)
+
 /**
- * @defgroup UVec_definitions UVec type definitions
+ * @defgroup UVec_types UVec type definitions
  * @{
  */
 
@@ -1079,10 +1156,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  *
  * @param T @ctype{symbol} Vector type.
  */
-#define UVEC_DECL(T)                                                                               \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, ulib_unused)                                                                    \
-    P_UVEC_DEF_INLINE(T, ulib_unused)
+#define UVEC_DECL(T) P_UVEC_DECL_ALL(T, ulib_unused)
 
 /**
  * Declares a new vector type, prepending a specifier to the generated declarations.
@@ -1090,22 +1164,14 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T @ctype{symbol} Vector type.
  * @param SPEC @ctype{specifier} Specifier.
  */
-#define UVEC_DECL_SPEC(T, SPEC)                                                                    \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, SPEC ulib_unused)                                                               \
-    P_UVEC_DEF_INLINE(T, ulib_unused)
+#define UVEC_DECL_SPEC(T, SPEC) P_UVEC_DECL_ALL(T, SPEC ulib_unused)
 
 /**
  * Declares a new equatable vector type.
  *
  * @param T @ctype{symbol} Vector type.
  */
-#define UVEC_DECL_EQUATABLE(T)                                                                     \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, ulib_unused)                                                                    \
-    P_UVEC_DECL_EQUATABLE(T, ulib_unused)                                                          \
-    P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
-    P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)
+#define UVEC_DECL_EQUATABLE(T) P_UVEC_DECL_ALL_EQUATABLE(T, ulib_unused)
 
 /**
  * Declares a new equatable vector type, prepending a specifier to the generated declarations.
@@ -1113,27 +1179,14 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T @ctype{symbol} Vector type.
  * @param SPEC @ctype{specifier} Specifier.
  */
-#define UVEC_DECL_EQUATABLE_SPEC(T, SPEC)                                                          \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, SPEC ulib_unused)                                                               \
-    P_UVEC_DECL_EQUATABLE(T, SPEC ulib_unused)                                                     \
-    P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
-    P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)
+#define UVEC_DECL_EQUATABLE_SPEC(T, SPEC) P_UVEC_DECL_ALL_EQUATABLE(T, SPEC ulib_unused)
 
 /**
  * Declares a new comparable vector type.
  *
  * @param T @ctype{symbol} Vector type.
  */
-#define UVEC_DECL_COMPARABLE(T)                                                                    \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, ulib_unused)                                                                    \
-    P_UVEC_DECL_EQUATABLE(T, ulib_unused)                                                          \
-    P_UVEC_DECL_COMPARABLE(T, ulib_unused)                                                         \
-    P_UVEC_DECL_HEAPQ(T, ulib_unused)                                                              \
-    P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
-    P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)                                                    \
-    P_UVEC_DEF_INLINE_COMPARABLE(T, ulib_unused)
+#define UVEC_DECL_COMPARABLE(T) P_UVEC_DECL_ALL_COMPARABLE(T, ulib_unused)
 
 /**
  * Declares a new comparable vector type, prepending a specifier to the generated declarations.
@@ -1141,15 +1194,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T @ctype{symbol} Vector type.
  * @param SPEC @ctype{specifier} Specifier.
  */
-#define UVEC_DECL_COMPARABLE_SPEC(T, SPEC)                                                         \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, SPEC ulib_unused)                                                               \
-    P_UVEC_DECL_EQUATABLE(T, SPEC ulib_unused)                                                     \
-    P_UVEC_DECL_COMPARABLE(T, SPEC ulib_unused)                                                    \
-    P_UVEC_DECL_HEAPQ(T, SPEC ulib_unused)                                                         \
-    P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
-    P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)                                                    \
-    P_UVEC_DEF_INLINE_COMPARABLE(T, ulib_unused)
+#define UVEC_DECL_COMPARABLE_SPEC(T, SPEC) P_UVEC_DECL_ALL_COMPARABLE(T, SPEC ulib_unused)
 
 /**
  * Implements a previously declared vector type.
@@ -1165,9 +1210,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T @ctype{symbol} Vector type.
  * @param equal_func @ctype{(T, T) -> bool} Equality function.
  */
-#define UVEC_IMPL_EQUATABLE(T, equal_func)                                                         \
-    P_UVEC_IMPL(T, ulib_unused)                                                                    \
-    P_UVEC_IMPL_EQUATABLE(T, ulib_unused, equal_func)
+#define UVEC_IMPL_EQUATABLE(T, equal_func) P_UVEC_IMPL_ALL_EQUATABLE(T, ulib_unused, equal_func)
 
 /**
  * Implements a previously declared comparable vector type.
@@ -1179,10 +1222,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param compare_func @ctype{(T, T) -> bool} Comparison function (a < b).
  */
 #define UVEC_IMPL_COMPARABLE(T, equal_func, compare_func)                                          \
-    P_UVEC_IMPL(T, ulib_unused)                                                                    \
-    P_UVEC_IMPL_EQUATABLE(T, ulib_unused, equal_func)                                              \
-    P_UVEC_IMPL_HEAPQ(T, ulib_unused, compare_func)                                                \
-    P_UVEC_IMPL_COMPARABLE(T, ulib_unused, equal_func, compare_func)
+    P_UVEC_IMPL_ALL_COMPARABLE(T, ulib_unused, equal_func, compare_func)
 
 /**
  * Implements a previously declared comparable vector type
@@ -1190,11 +1230,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  *
  * @param T @ctype{symbol} Vector type.
  */
-#define UVEC_IMPL_IDENTIFIABLE(T)                                                                  \
-    P_UVEC_IMPL(T, ulib_unused)                                                                    \
-    P_UVEC_IMPL_IDENTIFIABLE(T, ulib_unused)                                                       \
-    P_UVEC_IMPL_HEAPQ(T, ulib_unused, ulib_lt)                                                     \
-    P_UVEC_IMPL_COMPARABLE(T, ulib_unused, ulib_eq, ulib_lt)
+#define UVEC_IMPL_IDENTIFIABLE(T) P_UVEC_IMPL_ALL_IDENTIFIABLE(T, ulib_unused)
 
 /**
  * Defines a new static vector type.
@@ -1202,9 +1238,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T @ctype{symbol} Vector type.
  */
 #define UVEC_INIT(T)                                                                               \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, ULIB_INLINE ulib_unused)                                                        \
-    P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
+    P_UVEC_DECL_ALL(T, ULIB_INLINE ulib_unused)                                                    \
     P_UVEC_IMPL(T, ULIB_INLINE ulib_unused)
 
 /**
@@ -1214,13 +1248,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param equal_func @ctype{(T, T) -> bool} Equality function.
  */
 #define UVEC_INIT_EQUATABLE(T, equal_func)                                                         \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, ULIB_INLINE ulib_unused)                                                        \
-    P_UVEC_DECL_EQUATABLE(T, ULIB_INLINE ulib_unused)                                              \
-    P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
-    P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)                                                    \
-    P_UVEC_IMPL(T, ULIB_INLINE ulib_unused)                                                        \
-    P_UVEC_IMPL_EQUATABLE(T, ULIB_INLINE ulib_unused, equal_func)
+    P_UVEC_DECL_ALL_EQUATABLE(T, ULIB_INLINE ulib_unused)                                          \
+    P_UVEC_IMPL_ALL_EQUATABLE(T, ULIB_INLINE ulib_unused, equal_func)
 
 /**
  * Defines a new static comparable vector type.
@@ -1230,18 +1259,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param compare_func @ctype{(T, T) -> bool} Comparison function (a < b).
  */
 #define UVEC_INIT_COMPARABLE(T, equal_func, compare_func)                                          \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, ULIB_INLINE ulib_unused)                                                        \
-    P_UVEC_DECL_EQUATABLE(T, ULIB_INLINE ulib_unused)                                              \
-    P_UVEC_DECL_COMPARABLE(T, ULIB_INLINE ulib_unused)                                             \
-    P_UVEC_DECL_HEAPQ(T, ULIB_INLINE ulib_unused)                                                  \
-    P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
-    P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)                                                    \
-    P_UVEC_DEF_INLINE_COMPARABLE(T, ulib_unused)                                                   \
-    P_UVEC_IMPL(T, ULIB_INLINE ulib_unused)                                                        \
-    P_UVEC_IMPL_EQUATABLE(T, ULIB_INLINE ulib_unused, equal_func)                                  \
-    P_UVEC_IMPL_HEAPQ(T, ULIB_INLINE ulib_unused, compare_func)                                    \
-    P_UVEC_IMPL_COMPARABLE(T, ULIB_INLINE ulib_unused, equal_func, compare_func)
+    P_UVEC_DECL_ALL_COMPARABLE(T, ULIB_INLINE ulib_unused)                                         \
+    P_UVEC_IMPL_ALL_COMPARABLE(T, ULIB_INLINE ulib_unused, equal_func, compare_func)
 
 /**
  * Defines a new static comparable vector type
@@ -1250,18 +1269,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T @ctype{symbol} Vector type.
  */
 #define UVEC_INIT_IDENTIFIABLE(T)                                                                  \
-    P_UVEC_DEF_TYPE(T)                                                                             \
-    P_UVEC_DECL(T, ULIB_INLINE ulib_unused)                                                        \
-    P_UVEC_DECL_EQUATABLE(T, ULIB_INLINE ulib_unused)                                              \
-    P_UVEC_DECL_COMPARABLE(T, ULIB_INLINE ulib_unused)                                             \
-    P_UVEC_DECL_HEAPQ(T, ULIB_INLINE ulib_unused)                                                  \
-    P_UVEC_DEF_INLINE(T, ulib_unused)                                                              \
-    P_UVEC_DEF_INLINE_EQUATABLE(T, ulib_unused)                                                    \
-    P_UVEC_DEF_INLINE_COMPARABLE(T, ulib_unused)                                                   \
-    P_UVEC_IMPL(T, ULIB_INLINE ulib_unused)                                                        \
-    P_UVEC_IMPL_IDENTIFIABLE(T, ULIB_INLINE ulib_unused)                                           \
-    P_UVEC_IMPL_HEAPQ(T, ULIB_INLINE ulib_unused, ulib_lt)                                         \
-    P_UVEC_IMPL_COMPARABLE(T, ULIB_INLINE ulib_unused, ulib_eq, ulib_lt)
+    P_UVEC_DECL_ALL_COMPARABLE(T, ULIB_INLINE ulib_unused)                                         \
+    P_UVEC_IMPL_ALL_IDENTIFIABLE(T, ULIB_INLINE ulib_unused)
 
 /// @}
 
@@ -1724,6 +1733,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @return Iterator.
  *
  * @destructor{uiter_deinit}
+ * @note The vector must not be modified while iterating.
  * @alias UIter uvec_iter(symbol T, UVec(T) const *vec);
  */
 #define uvec_iter(T, vec) ULIB_MACRO_CONCAT(uvec_iter_, T)(vec)
@@ -1745,6 +1755,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T @ctype{symbol} Vector type.
  * @param vec @ctype{#UVec(T) *} Vector instance.
  * @param it @ctype{symbol} Name of the variable holding the current item and its index.
+ *
+ * @note The vector must not be modified while iterating.
  */
 #define uvec_foreach(T, vec, it)                                                                   \
     for (ULIB_MACRO_CONCAT(UVec_Loop_, T) it = ULIB_MACRO_CONCAT(p_uvec_loop_, T)(vec);            \
@@ -1765,6 +1777,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T @ctype{symbol} Vector type.
  * @param vec @ctype{#UVec(T) *} Vector instance.
  * @param it @ctype{symbol} Name of the variable holding the current item and its index.
+ *
+ * @note The vector must not be modified while iterating.
  */
 #define uvec_foreach_reverse(T, vec, it)                                                           \
     for (ULIB_MACRO_CONCAT(UVec_Loop_, T) it = ULIB_MACRO_CONCAT(p_uvec_loop_reverse_, T)(vec);    \

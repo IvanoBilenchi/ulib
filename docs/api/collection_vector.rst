@@ -26,7 +26,7 @@ Constants
 Defining new vector types
 =========================
 
-.. doxygengroup:: UVec_definitions
+.. doxygengroup:: UVec_types
    :content-only:
 
 Common vector operations
