@@ -22,6 +22,7 @@
 #include "uutils.h"
 #include "uwarning.h" // IWYU pragma: keep, needed for ulib_unused
 #include <limits.h>
+#include <stdalign.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -77,7 +78,7 @@ ULIB_BEGIN_DECLS
 
 /// Switch from binary to linear search below this many elements.
 #ifndef UVEC_BINARY_SEARCH_THRESH
-#define UVEC_BINARY_SEARCH_THRESH (sizeof(ulib_uint) * CHAR_BIT)
+#define UVEC_BINARY_SEARCH_THRESH 8
 #endif
 
 /// Enable the small buffer optimization.
@@ -162,7 +163,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         /** @cond */                                                                               \
         union {                                                                                    \
             struct p_uvec_large_##T _l;                                                            \
-            ulib_byte _s[p_uvec_size(T)];                                                          \
+            ULIB_ALIGNAS(alignof(T)) ulib_byte _s[p_uvec_size(T)];                                 \
         };                                                                                         \
         P_UVEC_ANALYZER_EXP                                                                        \
         /** @endcond */                                                                            \
@@ -249,6 +250,12 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         return exp;                                                                                \
     }                                                                                              \
                                                                                                    \
+    ATTRS ULIB_INLINE void p_uvec_assert_range_##T(UVec(T) const *vec, ulib_uint start,            \
+                                                   ulib_uint n) {                                  \
+        ulib_uint const count = uvec_count(T, vec);                                                \
+        ulib_assert(start <= count && n <= count - start);                                         \
+    }                                                                                              \
+                                                                                                   \
     ATTRS ULIB_INLINE void p_uvec_set_count_##T(UVec(T) *vec, ulib_uint count) {                   \
         if (p_uvec_is_large(T, vec)) {                                                             \
             vec->_l._count = count;                                                                \
@@ -258,10 +265,19 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         }                                                                                          \
     }                                                                                              \
                                                                                                    \
+    ATTRS ULIB_PURE ULIB_INLINE T *p_uvec_at_##T(UVec(T) const *vec, ulib_uint idx) {              \
+        ulib_assert(idx < uvec_count(T, vec));                                                     \
+        return uvec_data(T, vec) + idx;                                                            \
+    }                                                                                              \
+                                                                                                   \
     ATTRS ULIB_PURE ULIB_INLINE T uvec_last_##T(UVec(T) const *vec) {                              \
-        ulib_uint count = uvec_count(T, vec);                                                      \
-        ulib_analyzer_assert(count);                                                               \
-        return uvec_data(T, vec)[count - 1];                                                       \
+        return *p_uvec_at_##T(vec, uvec_count(T, vec) - 1);                                        \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS ULIB_PURE ULIB_INLINE UVec(T) uvec_view_##T(UVec(T) const *vec, ulib_uint start,         \
+                                                      ulib_uint len) {                             \
+        p_uvec_assert_range_##T(vec, start, len);                                                  \
+        return uvec_wrap(T, uvec_data(T, vec) + start, len);                                       \
     }                                                                                              \
                                                                                                    \
     ATTRS ULIB_PURE ULIB_INLINE UVec(T) uvec_view_from_##T(UVec(T) const *vec, ulib_uint start) {  \
@@ -291,6 +307,12 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         return uvec_reserve(T, vec, count + size);                                                 \
     }                                                                                              \
                                                                                                    \
+    ATTRS ULIB_INLINE ulib_ret uvec_resize_##T(UVec(T) *vec, ulib_uint count) {                    \
+        if (uvec_reserve(T, vec, count)) return ULIB_ERR_MEM;                                      \
+        p_uvec_set_count_##T(vec, count);                                                          \
+        return ULIB_OK;                                                                            \
+    }                                                                                              \
+                                                                                                   \
     ATTRS ULIB_INLINE ulib_ret uvec_append_##T(UVec(T) *vec, UVec(T) const *src) {                 \
         return uvec_set_range(T, vec, uvec_data(T, src), uvec_count(T, vec), uvec_count(T, src));  \
     }                                                                                              \
@@ -305,7 +327,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
                                                                                                    \
     ATTRS ULIB_INLINE void uvec_unordered_remove_at_##T(UVec(T) *vec, ulib_uint idx) {             \
         ulib_uint count = uvec_count(T, vec);                                                      \
-        ulib_analyzer_assert(idx < count);                                                         \
+        ulib_assert(idx < count);                                                                  \
         T *const data = uvec_data(T, vec);                                                         \
         ulib_analyzer_assert(count <= uvec_size(T, vec));                                          \
         data[idx] = data[--count];                                                                 \
@@ -331,6 +353,12 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         ulib_uint count = uvec_count(T, vec);                                                      \
         UVec_Loop_##T loop = { data, data + count, count, count };                                 \
         return loop;                                                                               \
+    }                                                                                              \
+                                                                                                   \
+    ATTRS ULIB_INLINE bool p_uvec_loop_reverse_next_##T(UVec_Loop_##T *loop) {                     \
+        if (!loop->i) return false;                                                                \
+        loop->item = loop->data + --loop->i;                                                       \
+        return true;                                                                               \
     }                                                                                              \
     /** @endcond */
 
@@ -359,7 +387,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
 #define P_UVEC_DEF_INLINE_EQUATABLE(T, ATTRS)                                                      \
     /** @cond */                                                                                   \
     ATTRS ULIB_PURE ULIB_INLINE bool uvec_contains_##T(UVec(T) const *vec, T item) {               \
-        return uvec_index_of(T, vec, item) < uvec_count(T, vec);                                   \
+        return uvec_index_of(T, vec, item) != ULIB_NOT_FOUND;                                      \
     }                                                                                              \
     /** @endcond */
 
@@ -421,7 +449,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     }                                                                                              \
                                                                                                    \
     ATTRS ULIB_PURE ULIB_INLINE bool uvec_sorted_contains_##T(UVec(T) const *vec, T item) {        \
-        return uvec_sorted_index_of(T, vec, item) < uvec_count(T, vec);                            \
+        return uvec_sorted_index_of(T, vec, item) != ULIB_NOT_FOUND;                               \
     }                                                                                              \
     /** @endcond */
 
@@ -437,10 +465,9 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         uintptr_t const data = (uintptr_t)uvec_data(T, vec);                                       \
         uintptr_t const ptr = (uintptr_t)array;                                                    \
         if (ptr < data) return ULIB_UINT_MAX;                                                      \
-        uintptr_t const offset = ptr - data;                                                       \
-        return offset < uvec_count(T, vec) * sizeof(T)                                             \
-                   ? (ulib_uint)(offset / sizeof(T))                                               \
-                   : ULIB_UINT_MAX;                                                                \
+        uintptr_t const idx = (ptr - data) / sizeof(T);                                            \
+        uintptr_t const count = uvec_count(T, vec);                                                \
+        return idx < count ? (ulib_uint)idx : ULIB_UINT_MAX;                                       \
     }                                                                                              \
                                                                                                    \
     /* Aliased source items at or past the insertion point have already been shifted by n. */      \
@@ -497,6 +524,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
                                       ulib_uint n) {                                               \
         if (!n) return ULIB_OK;                                                                    \
         if (p_uvec_add_overflows(start, n)) return ULIB_ERR_MEM;                                   \
+        p_uvec_assert_range_##T(vec, start, 0);                                                    \
         ulib_uint const old_c = uvec_count(T, vec);                                                \
         ulib_uint const new_c = start + n;                                                         \
         ulib_uint const alias = p_uvec_alias_idx_##T(vec, array);                                  \
@@ -577,6 +605,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
                                                                                                    \
     ATTRS void uvec_remove_range_##T(UVec(T) *vec, ulib_uint start, ulib_uint n) {                 \
         if (!n) return;                                                                            \
+        p_uvec_assert_range_##T(vec, start, n);                                                    \
         ulib_uint const move_aside = (ulib_uint)(uvec_count(T, vec) - (start + n));                \
         if (move_aside) {                                                                          \
             T *const data = uvec_data(T, vec) + start;                                             \
@@ -589,6 +618,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
                                          ulib_uint n) {                                            \
         if (!n) return ULIB_OK;                                                                    \
                                                                                                    \
+        p_uvec_assert_range_##T(vec, start, 0);                                                    \
         ulib_uint const count = uvec_count(T, vec);                                                \
         if (p_uvec_add_overflows(count, n)) return ULIB_ERR_MEM;                                   \
         if (n == 1) return p_uvec_insert_one_##T(vec, *array, start, count);                       \
@@ -603,6 +633,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     }                                                                                              \
                                                                                                    \
     ATTRS void uvec_unordered_remove_range_##T(UVec(T) *vec, ulib_uint start, ulib_uint n) {       \
+        p_uvec_assert_range_##T(vec, start, n);                                                    \
         ulib_uint const count = uvec_count(T, vec);                                                \
         if ((count - start - n) < n) {                                                             \
             uvec_remove_range_##T(vec, start, n);                                                  \
@@ -645,7 +676,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         for (ulib_uint i = 0; i < count; ++i) {                                                    \
             if (equal_func(data[i], item)) return i;                                               \
         }                                                                                          \
-        return count;                                                                              \
+        return ULIB_NOT_FOUND;                                                                     \
     }                                                                                              \
                                                                                                    \
     ATTRS ulib_uint uvec_index_of_reverse_##T(UVec(T) const *vec, T item) {                        \
@@ -654,38 +685,34 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         for (ulib_uint i = count; i-- != 0;) {                                                     \
             if (equal_func(data[i], item)) return i;                                               \
         }                                                                                          \
-        return count;                                                                              \
+        return ULIB_NOT_FOUND;                                                                     \
     }                                                                                              \
                                                                                                    \
     ATTRS bool uvec_remove_##T(UVec(T) *vec, T item) {                                             \
         ulib_uint idx = uvec_index_of(T, vec, item);                                               \
-        if (idx < uvec_count(T, vec)) {                                                            \
-            uvec_remove_at(T, vec, idx);                                                           \
-            return true;                                                                           \
-        }                                                                                          \
-        return false;                                                                              \
+        if (idx == ULIB_NOT_FOUND) return false;                                                   \
+        uvec_remove_at(T, vec, idx);                                                               \
+        return true;                                                                               \
     }                                                                                              \
                                                                                                    \
     ATTRS bool uvec_unordered_remove_##T(UVec(T) *vec, T item) {                                   \
         ulib_uint idx = uvec_index_of(T, vec, item);                                               \
-        if (idx < uvec_count(T, vec)) {                                                            \
-            uvec_unordered_remove_at(T, vec, idx);                                                 \
-            return true;                                                                           \
-        }                                                                                          \
-        return false;                                                                              \
+        if (idx == ULIB_NOT_FOUND) return false;                                                   \
+        uvec_unordered_remove_at(T, vec, idx);                                                     \
+        return true;                                                                               \
     }                                                                                              \
                                                                                                    \
     ATTRS ulib_ret uvec_push_unique_##T(UVec(T) *vec, T item) {                                    \
-        ulib_uint count = uvec_count(T, vec);                                                      \
-        return uvec_index_of(T, vec, item) < count ? ULIB_NO : uvec_push(T, vec, item);            \
+        if (uvec_contains(T, vec, item)) return ULIB_NO;                                           \
+        return uvec_push(T, vec, item);                                                            \
     }
 
 /*
- * Generates default 'uvec_index_of' and 'uvec_equals' definitions.
+ * Generates a 'uvec_equals' definition based on the specified equality function.
  *
  * @param T @ctype{symbol} Vector type.
  * @param ATTRS @ctype{attributes} Attributes of the definitions.
- * @param equal_func \type{(T, T) -> bool} Equality function.
+ * @param equal_func @ctype{(T, T) -> bool} Equality function.
  */
 #define P_UVEC_IMPL_EQUATABLE_FUNC(T, ATTRS, equal_func)                                           \
                                                                                                    \
@@ -709,8 +736,8 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     }
 
 /*
- * Generates 'uvec_index_of' and 'uvec_equals' definitions for vectors
- * whose elements can be checked for equality with ==.
+ * Generates a 'uvec_equals' definition for vectors whose elements
+ * can be checked for equality with ==.
  *
  * @param T @ctype{symbol} Vector type.
  * @param ATTRS @ctype{attributes} Attributes of the definitions.
@@ -761,9 +788,10 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
 #define P_UVEC_IMPL_COMPARABLE(T, ATTRS, equal_func, compare_func)                                 \
                                                                                                    \
     ATTRS ulib_uint uvec_index_of_min_##T(UVec(T) const *vec) {                                    \
-        ulib_uint min_idx = 0;                                                                     \
-        T *data = uvec_data(T, vec);                                                               \
         ulib_uint count = uvec_count(T, vec);                                                      \
+        if (!count) return ULIB_NOT_FOUND;                                                         \
+        T *data = uvec_data(T, vec);                                                               \
+        ulib_uint min_idx = 0;                                                                     \
                                                                                                    \
         for (ulib_uint i = 1; i < count; ++i) {                                                    \
             if (compare_func(data[i], data[min_idx])) min_idx = i;                                 \
@@ -773,9 +801,10 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     }                                                                                              \
                                                                                                    \
     ATTRS ulib_uint uvec_index_of_max_##T(UVec(T) const *vec) {                                    \
-        ulib_uint max_idx = 0;                                                                     \
-        T *data = uvec_data(T, vec);                                                               \
         ulib_uint count = uvec_count(T, vec);                                                      \
+        if (!count) return ULIB_NOT_FOUND;                                                         \
+        T *data = uvec_data(T, vec);                                                               \
+        ulib_uint max_idx = 0;                                                                     \
                                                                                                    \
         for (ulib_uint i = 1; i < count; ++i) {                                                    \
             if (compare_func(data[max_idx], data[i])) max_idx = i;                                 \
@@ -870,7 +899,9 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
     }                                                                                              \
                                                                                                    \
     ATTRS void uvec_sort_range_##T(UVec(T) *vec, ulib_uint start, ulib_uint len) {                 \
+        p_uvec_assert_range_##T(vec, start, len);                                                  \
         T *array = uvec_data(T, vec) + start;                                                      \
+        ulib_analyzer_assert(uvec_count(T, vec) <= uvec_size(T, vec));                             \
                                                                                                    \
         if (len > UVEC_SORT_INSERTION_THRESH) {                                                    \
             p_uvec_qsort_##T(array, len);                                                          \
@@ -899,7 +930,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
         ulib_uint const i = uvec_sorted_insertion_index(T, vec, item);                             \
         T *data = uvec_data(T, vec);                                                               \
         ulib_uint count = uvec_count(T, vec);                                                      \
-        return data && i < count && equal_func(data[i], item) ? i : count;                         \
+        return i < count && equal_func(data[i], item) ? i : ULIB_NOT_FOUND;                        \
     }                                                                                              \
                                                                                                    \
     ATTRS ulib_ret uvec_sorted_insert_##T(UVec(T) *vec, T item, ulib_uint *idx) {                  \
@@ -918,7 +949,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
                                                                                                    \
     ATTRS bool uvec_sorted_remove_##T(UVec(T) *vec, T item) {                                      \
         ulib_uint i = uvec_sorted_index_of(T, vec, item);                                          \
-        if (!uvec_index_is_valid(T, vec, i)) return false;                                         \
+        if (i == ULIB_NOT_FOUND) return false;                                                     \
         uvec_remove_at(T, vec, i);                                                                 \
         return true;                                                                               \
     }
@@ -1339,7 +1370,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param size Number of elements the vector should be able to hold.
  * @return @val{ULIB_OK} on success, otherwise @val{ULIB_ERR_MEM}.
  *
- * @alias ulib_ret uvec_reserve(symbol T, UVec(T) vec, ulib_uint size);
+ * @alias ulib_ret uvec_reserve(symbol T, UVec(T) *vec, ulib_uint size);
  */
 #define uvec_reserve(T, vec, size) ULIB_MACRO_CONCAT(uvec_reserve_, T)(vec, size)
 
@@ -1354,6 +1385,19 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @alias ulib_ret uvec_expand(symbol T, UVec(T) *vec, ulib_uint size);
  */
 #define uvec_expand(T, vec, size) ULIB_MACRO_CONCAT(uvec_expand_, T)(vec, size)
+
+/**
+ * Sets the number of elements in the vector, reserving space if needed.
+ *
+ * @param T Vector type.
+ * @param vec Vector instance.
+ * @param count Number of elements.
+ * @return @val{ULIB_OK} on success, otherwise @val{ULIB_ERR_MEM}.
+ *
+ * @note Elements added by growing the vector are uninitialized.
+ * @alias ulib_ret uvec_resize(symbol T, UVec(T) *vec, ulib_uint count);
+ */
+#define uvec_resize(T, vec, count) ULIB_MACRO_CONCAT(uvec_resize_, T)(vec, count)
 
 /**
  * Shrinks the specified vector so that its allocated size
@@ -1388,7 +1432,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  *
  * @alias T uvec_get(symbol T, UVec(T) const *vec, ulib_uint idx);
  */
-#define uvec_get(T, vec, idx) (uvec_data(T, vec)[(idx)])
+#define uvec_get(T, vec, idx) (*ULIB_MACRO_CONCAT(p_uvec_at_, T)(vec, idx))
 
 /**
  * Replaces the element at the specified index.
@@ -1400,7 +1444,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  *
  * @alias void uvec_set(symbol T, UVec(T) *vec, ulib_uint idx, T item);
  */
-#define uvec_set(T, vec, idx, item) (uvec_data(T, vec)[(idx)] = (item))
+#define uvec_set(T, vec, idx, item) (*ULIB_MACRO_CONCAT(p_uvec_at_, T)(vec, idx) = (item))
 
 /**
  * Returns the first element in the vector.
@@ -1411,7 +1455,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  *
  * @alias T uvec_first(symbol T, UVec(T) const *vec);
  */
-#define uvec_first(T, vec) (uvec_data(T, vec)[0])
+#define uvec_first(T, vec) (*ULIB_MACRO_CONCAT(p_uvec_at_, T)(vec, 0))
 
 /**
  * Returns the last element in the vector.
@@ -1608,7 +1652,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @note Views are affected by the same limitations as vectors created via @func{uvec_wrap}.
  * @alias UVec(T) uvec_view(symbol T, UVec(T) const *vec, ulib_uint start, ulib_uint len);
  */
-#define uvec_view(T, vec, start, len) uvec_wrap(T, uvec_data(T, vec) + (start), len)
+#define uvec_view(T, vec, start, len) ULIB_MACRO_CONCAT(uvec_view_, T)(vec, start, len)
 
 /**
  * Returns a view over a section of the specified vector.
@@ -1724,7 +1768,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  */
 #define uvec_foreach_reverse(T, vec, it)                                                           \
     for (ULIB_MACRO_CONCAT(UVec_Loop_, T) it = ULIB_MACRO_CONCAT(p_uvec_loop_reverse_, T)(vec);    \
-         --it.item, it.i-- != 0;)
+         ULIB_MACRO_CONCAT(p_uvec_loop_reverse_next_, T)(&it);)
 
 /// @}
 
@@ -1741,7 +1785,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T Vector type.
  * @param vec Vector instance.
  * @param item Element to search.
- * @return Index of the found element, or an invalid index if the element cannot be found.
+ * @return Index of the found element, or @val{ULIB_NOT_FOUND}.
  *
  * @alias ulib_uint uvec_index_of(symbol T, UVec(T) const *vec, T item);
  */
@@ -1753,7 +1797,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T Vector type.
  * @param vec Vector instance.
  * @param item Element to search.
- * @return Index of the found element, or an invalid index if the element cannot be found.
+ * @return Index of the found element, or @val{ULIB_NOT_FOUND}.
  *
  * @alias ulib_uint uvec_index_of_reverse(symbol T, UVec(T) const *vec, T item);
  */
@@ -1779,7 +1823,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param item Element to remove.
  * @return True if the element was found and removed, false otherwise.
  *
- * @alias bool uvec_remove(symbol T, UVec(T) const *vec, T item);
+ * @alias bool uvec_remove(symbol T, UVec(T) *vec, T item);
  */
 #define uvec_remove(T, vec, item) ULIB_MACRO_CONCAT(uvec_remove_, T)(vec, item)
 
@@ -1791,7 +1835,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param item Element to remove.
  * @return True if the element was found and removed, false otherwise.
  *
- * @alias bool uvec_unordered_remove(symbol T, UVec(T) const *vec, T item);
+ * @alias bool uvec_unordered_remove(symbol T, UVec(T) *vec, T item);
  */
 #define uvec_unordered_remove(T, vec, item) ULIB_MACRO_CONCAT(uvec_unordered_remove_, T)(vec, item)
 
@@ -1833,7 +1877,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  *
  * @param T Vector type.
  * @param vec Vector instance.
- * @return Index of the minimum element.
+ * @return Index of the minimum element, or @val{ULIB_NOT_FOUND} if the vector is empty.
  *
  * @alias ulib_uint uvec_index_of_min(symbol T, UVec(T) const *vec);
  */
@@ -1844,7 +1888,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  *
  * @param T Vector type.
  * @param vec Vector instance.
- * @return Index of the maximum element.
+ * @return Index of the maximum element, or @val{ULIB_NOT_FOUND} if the vector is empty.
  *
  * @alias ulib_uint uvec_index_of_max(symbol T, UVec(T) const *vec);
  */
@@ -1895,7 +1939,7 @@ ULIB_CONST ULIB_INLINE bool p_uvec_add_overflows(ulib_uint a, ulib_uint b) {
  * @param T Vector type.
  * @param vec Vector instance.
  * @param item Element to search.
- * @return Index of the found element, or an invalid index.
+ * @return Index of the found element, or @val{ULIB_NOT_FOUND}.
  *
  * @note The returned index is not necessarily the first occurrence of the item.
  * @alias ulib_uint uvec_sorted_index_of(symbol T, UVec(T) const *vec, T item);

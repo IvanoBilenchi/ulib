@@ -25,6 +25,9 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `UTIME_NS_MAX`, `UTIME_NS_PER_{US,MS,S,MINUTE,HOUR,DAY}`.
 - `ulib_hash_fib`, mapping a hash to a power of two range via Fibonacci hashing.
 - `ulib_hash_mix`, for hashing unordered collections by summing mixed element hashes.
+- `ULIB_NOT_FOUND`, the index returned by searches that find no element.
+- `uvec_resize`, setting the number of elements in a vector.
+- Assertions on the indices and ranges passed to `UVec` functions.
 
 ### Changed
 - `ULIB_WARNING`, `ULIB_ERROR` and `ULIB_DEPRECATED` now take their message as a string literal.
@@ -55,6 +58,11 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Hash table iteration is up to several times faster. Tables must not be modified while iterated.
 - `uhset_hash` now mixes key hashes, reducing collisions between sets.
 - `ulib_hash_combine` no longer collides for small or aligned hashes, such as those of integers.
+- `UVEC_BINARY_SEARCH_THRESH` defaults to 8, making sorted `UVec` lookups and insertions faster.
+- `uvec_index_of`, `uvec_index_of_reverse` and `uvec_sorted_index_of` return `ULIB_NOT_FOUND`
+  rather than the element count, as do `uvec_index_of_min` and `uvec_index_of_max` on empty
+  vectors. Check results with `uvec_index_is_valid` or against `ULIB_NOT_FOUND`.
+- `uvec_set_range` requires its range to start within the vector (use `uvec_resize` to grow it).
 
 ### Removed
 - `ULIB_LITTLE_ENDIAN`, superseded by `ULIB_CPU_BYTE_ORDER`.
@@ -74,6 +82,9 @@ uLib adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `UVec` range operations taking their source from the vector itself.
 - `uvec_sort` falling back to insertion sort on deeply unbalanced partitions.
 - Biased `uvec_shuffle` and `urand_shuffle`.
+- Misaligned inline storage in `UVec(T)` when `T` is more strictly aligned than a pointer.
+- `uvec_equals` on `UVec(ulib_float)` comparing bit patterns rather than values.
+- `uvec_foreach_reverse` forming a pointer before the start of the vector.
 - `ustring_compare` and `ulib_mem_chr_last` mishandling bytes above 0x7F.
 - `ulib_hash_int64` ignoring the upper 32 bits of the key.
 - `uhash_copy_as_set` leaving a former map's values behind, which overflowed once the table grew.

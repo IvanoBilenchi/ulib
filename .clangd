@@ -5,7 +5,8 @@ Diagnostics:
     IgnoreHeader:
       - /_[^/]+\.h$
       - bits/.*\.h$
+---
 If:
   PathMatch: .*\.h
 CompileFlags:
-  Remove: [-include]
+  Remove: [-include, -DULIB_MALLOC=*, -DULIB_CALLOC=*, -DULIB_REALLOC=*, -DULIB_FREE=*]

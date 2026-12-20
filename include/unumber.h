@@ -111,6 +111,9 @@ typedef uint8_t ulib_byte;
  * @def ULIB_UINT_FMT
  */
 
+/// Index returned by searches that find no element.
+#define ULIB_NOT_FOUND ULIB_UINT_MAX
+
 /// @}
 
 /**

@@ -33,15 +33,12 @@ ulib_ret ustrbuf_append_format_list(UStrBuf *buf, char const *format, va_list ar
 
     size_t const length = (size_t)pf_ret;
     size_t const size = length + 1;
-    ulib_ret ret = uvec_expand(char, buf, (ulib_uint)size);
+    ulib_ret const ret = uvec_expand(char, buf, (ulib_uint)size);
+    if (ret) return ret;
 
-    if (ret == ULIB_OK) {
-        ulib_uint old_length = ustrbuf_length(buf);
-        vsnprintf(ustrbuf_data(buf) + old_length, size, format, args);
-        p_uvec_set_count_char(buf, old_length + (ulib_uint)length);
-    }
-
-    return ret;
+    ulib_uint const old_length = ustrbuf_length(buf);
+    vsnprintf(ustrbuf_data(buf) + old_length, size, format, args);
+    return uvec_resize(char, buf, old_length + (ulib_uint)length);
 }
 
 static inline UString ustrbuf_to_string_copy(UStrBuf *buf, ulib_uint length) {
